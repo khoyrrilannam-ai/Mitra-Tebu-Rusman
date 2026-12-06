@@ -2,6 +2,20 @@ from datetime import datetime
 import io
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
+
+from bagi_hasil_tebu import (
+    POS_PC,
+    POS_RC,
+    buat_pdf_rincian_dan_slip,
+    buat_teks_slip,
+    format_rp,
+    format_titik,
+    hitung_bagi_hasil,
+    parse_nominal,
+)
+
+URL_GAMBAR_TEBU = "https://sumbersaripetung.com/wp-content/uploads/2014/11/sumbersaripetung-perkebunan-tebu.jpg"
 
 st.set_page_config(
     page_title="Kalkulator Bagi Hasil Tebu",
@@ -9,81 +23,14 @@ st.set_page_config(
     layout="wide",
 )
 
-st.markdown(
-    """
-    <style>
-        .block-container {
-            padding-top: 1.8rem;
-            padding-bottom: 2rem;
-        }
-        [data-testid="stMetricValue"] {
-            font-size: 1.45rem;
-            font-weight: 700;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+if "riwayat" not in st.session_state:
+    st.session_state.riwayat = []
 
-POS_PC = [
-    "Olah tanah",
-    "Tanam",
-    "Pemupukan I",
-    "Sulam",
-    "Siang gulma",
-    "Bumbun kecil",
-    "Pemupukan II",
-    "Bumbun besar",
-    "Klentek",
-    "Panen",
-]
+if "tampil_semua_pos" not in st.session_state:
+    st.session_state.tampil_semua_pos = True
 
-POS_RC = [
-    "Serak sersah",
-    "Kepras",
-    "Putus akar",
-    "Pemupukan I",
-    "Sulam",
-    "Siang gulma",
-    "Bumbun kecil",
-    "Pemupukan II",
-    "Bumbun besar",
-    "Klentek",
-    "Panen",
-]
-
-
-def format_titik(nominal: float) -> str:
-    negatif = nominal < 0
-    angka = abs(round(nominal))
-    hasil = f"{angka:,}".replace(",", ".")
-    return f"-{hasil}" if negatif else hasil
-
-
-def format_rp(nominal: float) -> str:
-    teks = format_titik(nominal)
-    return f"-Rp {teks[1:]}" if teks.startswith("-") else f"Rp {teks}"
-
-
-def parse_nominal(teks: str, default: float = 0.0) -> float:
-    if not teks:
-        return default
-    bersih = teks.strip().replace("Rp", "").replace("rp", "").replace(" ", "")
-    if not bersih:
-        return default
-
-    if "," in bersih:
-        bersih = bersih.replace(".", "").replace(",", ".")
-    else:
-        bagian = bersih.split(".")
-        if len(bagian) > 1 and all(len(b) == 3 for b in bagian[1:]):
-            bersih = "".join(bagian)
-
-    try:
-        val = float(bersih)
-        return max(0.0, val)
-    except ValueError:
-        return default
+if "fokus_ringkasan" not in st.session_state:
+    st.session_state.fokus_ringkasan = False
 
 
 def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: str = "") -> float:
@@ -104,106 +51,451 @@ def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: s
     return parse_nominal(teks_input, default=default_val)
 
 
-def hitung_bagi_hasil(
-    luas_ha: float,
-    pendapatan_kotor: float,
-    modal: float,
-    persen_per_ha: float,
-    biaya_lain: float,
-    porsi_mitra_sisa: float,
-) -> dict:
-    total_persen_ha = luas_ha * persen_per_ha
-    fee_hektare = pendapatan_kotor * (total_persen_ha / 100.0)
+st.markdown(
+    f"""
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
 
-    sisa_setelah_fee_biaya = max(0.0, pendapatan_kotor - fee_hektare - biaya_lain)
-    pengembalian_modal = min(modal, sisa_setelah_fee_biaya)
-    sisa_modal_belum_kembali = max(0.0, modal - pengembalian_modal)
+        .stApp {{
+            background: linear-gradient(180deg, #E8F2E5 0%, #F4F8F2 42%, #EAF3E7 100%);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: #182C1F;
+        }}
 
-    laba_bersih = pendapatan_kotor - fee_hektare - biaya_lain - pengembalian_modal
-    bagian_mitra_sisa = max(0.0, laba_bersih * (porsi_mitra_sisa / 100.0))
-    bagian_petani_sisa = max(0.0, laba_bersih - bagian_mitra_sisa)
+        .block-container {{
+            padding-top: 1.1rem !important;
+            padding-bottom: 2.2rem !important;
+            max-width: 1320px !important;
+        }}
 
-    total_diterima_mitra = pengembalian_modal + fee_hektare + bagian_mitra_sisa
-    total_diterima_petani = bagian_petani_sisa
+        header[data-testid="stHeader"] {{
+            background: transparent !important;
+        }}
 
-    return {
-        "total_persen_ha": total_persen_ha,
-        "fee_hektare": fee_hektare,
-        "pengembalian_modal": pengembalian_modal,
-        "sisa_modal_belum_kembali": sisa_modal_belum_kembali,
-        "laba_bersih": laba_bersih,
-        "bagian_mitra_sisa": bagian_mitra_sisa,
-        "bagian_petani_sisa": bagian_petani_sisa,
-        "total_diterima_mitra": total_diterima_mitra,
-        "total_diterima_petani": total_diterima_petani,
-    }
+        .tebu-hero {{
+            position: relative;
+            background:
+                linear-gradient(
+                    95deg,
+                    rgba(13, 74, 38, 0.94) 0%,
+                    rgba(22, 102, 49, 0.85) 52%,
+                    rgba(34, 115, 52, 0.55) 100%
+                ),
+                url("{URL_GAMBAR_TEBU}");
+            background-size: cover;
+            background-position: right center;
+            border-radius: 20px;
+            padding: 24px 30px 32px 30px;
+            color: #FFFFFF;
+            box-shadow: 0 12px 26px rgba(19, 78, 41, 0.24);
+            margin-bottom: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            overflow: hidden;
+        }}
 
+        .tebu-hero-left {{
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            position: relative;
+            z-index: 2;
+        }}
 
-def buat_teks_slip(meta: dict, inputs: dict, hasil: dict, rincian_modal: dict) -> str:
-    porsi_petani = 100.0 - inputs["porsi_mitra_sisa"]
-    lines = [
-        "==================================================",
-        "SLIP PERHITUNGAN BAGI HASIL KEMITRAAN TEBU",
-        "==================================================",
-        f"Tanggal         : {meta['tanggal']}",
-        f"Nama Mitra      : {meta['nama_mitra']}",
-        f"Pemilik/Petani  : {meta['nama_petani']}",
-        f"Lokasi / Blok   : {meta['lokasi']}",
-        f"Tipe Tanam      : {meta['tipe_tanam']}",
-        f"Luas Lahan      : {inputs['luas_ha']:g} Ha",
-        "--------------------------------------------------",
-        f"Pendapatan Kotor  : {format_rp(inputs['pendapatan_kotor'])}",
-        f"Fee ({inputs['persen_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_ha']:g}%)",
-        f"                  : {format_rp(hasil['fee_hektare'])}",
-        f"Biaya Tambahan    : {format_rp(inputs['biaya_lain'])}",
-        f"Total Modal Mitra : {format_rp(inputs['modal'])}",
-    ]
-    if rincian_modal:
-        for pos, nilai in rincian_modal.items():
-            if nilai > 0:
-                lines.append(f"  - {pos:<16}: {format_rp(nilai)}")
-    lines.append(f"Pengembalian Modal: {format_rp(hasil['pengembalian_modal'])}")
-    if hasil["sisa_modal_belum_kembali"] > 0:
-        lines.append(f"Sisa Modal Tertunda: {format_rp(hasil['sisa_modal_belum_kembali'])}")
+        .tebu-hero-icon {{
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.34);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+        }}
 
-    lines.extend([
-        "--------------------------------------------------",
-        f"Sisa / Laba Bersih: {format_rp(hasil['laba_bersih'])}",
-        f"  - Mitra ({inputs['porsi_mitra_sisa']:g}%) : {format_rp(hasil['bagian_mitra_sisa'])}",
-        f"  - Petani ({porsi_petani:g}%): {format_rp(hasil['bagian_petani_sisa'])}",
-        "--------------------------------------------------",
-        f"TOTAL DITERIMA MITRA  : {format_rp(hasil['total_diterima_mitra'])}",
-        f"TOTAL DITERIMA PETANI : {format_rp(hasil['total_diterima_petani'])}",
-        "==================================================",
-    ])
-    return "\n".join(lines)
+        .tebu-hero-title {{
+            font-size: 1.72rem;
+            font-weight: 800;
+            margin: 0;
+            letter-spacing: -0.02em;
+            color: #FFFFFF;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+        }}
 
+        .tebu-hero-sub {{
+            margin: 3px 0 0 0;
+            font-size: 0.92rem;
+            color: #E8F8EC;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+        }}
 
-if "riwayat" not in st.session_state:
-    st.session_state.riwayat = []
+        .tebu-hero-right {{
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            position: relative;
+            z-index: 2;
+        }}
 
-st.title("🌾 Kalkulator Bagi Hasil Kemitraan Tebu")
-st.caption("Skema pengembalian modal (PC/RC), fee persentase per hektare (default 10%/ha), dan pembagian sisa hasil.")
+        .tebu-banner-thumb {{
+            width: 112px;
+            height: 64px;
+            object-fit: cover;
+            border-radius: 12px;
+            border: 2px solid rgba(255, 255, 255, 0.42);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+        }}
 
-col_input, col_output = st.columns([1.08, 1.22], gap="large")
+        .tebu-slogan {{
+            background: rgba(12, 48, 25, 0.78);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.30);
+            border-radius: 14px;
+            padding: 11px 20px;
+            font-size: 0.92rem;
+            font-weight: 800;
+            color: #F7CE46;
+            text-align: center;
+            letter-spacing: 0.01em;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+        }}
 
-with col_input:
-    st.subheader("Data Kemitraan & Input")
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background: #FFFFFF !important;
+            border-radius: 18px !important;
+            border: 1px solid #DCE7DA !important;
+            box-shadow: 0 8px 22px rgba(21, 56, 34, 0.06) !important;
+        }}
 
-    with st.container(border=True):
+        .card-title-bar {{
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: #163321;
+            padding-bottom: 10px;
+            margin-bottom: 12px;
+            border-bottom: 1.5px solid #ECF3EA;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }}
+
+        .sub-title-bar {{
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: #1E472D;
+            margin-top: 6px;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }}
+
+        .kpi-row {{
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 14px;
+        }}
+
+        @media (max-width: 900px) {{
+            .kpi-row {{
+                grid-template-columns: 1fr;
+            }}
+            .tebu-banner-thumb {{
+                display: none;
+            }}
+        }}
+
+        .kpi-box {{
+            border-radius: 16px;
+            padding: 15px 12px;
+            text-align: center;
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.08);
+        }}
+
+        .kpi-box-mitra {{
+            background: linear-gradient(145deg, #2A7933 0%, #3E9A44 100%);
+            color: #FFFFFF;
+        }}
+
+        .kpi-box-petani {{
+            background: linear-gradient(145deg, #F6C328 0%, #F9D74B 100%);
+            color: #1B2D18;
+        }}
+
+        .kpi-box-laba {{
+            background: linear-gradient(145deg, #1D5C2C 0%, #2C7A3B 100%);
+            color: #FFFFFF;
+        }}
+
+        .kpi-icon {{
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            margin: 0 auto 7px auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }}
+
+        .kpi-box-mitra .kpi-icon,
+        .kpi-box-laba .kpi-icon {{
+            background: rgba(255, 255, 255, 0.18);
+        }}
+
+        .kpi-box-petani .kpi-icon {{
+            background: rgba(27, 45, 24, 0.12);
+        }}
+
+        .kpi-title {{
+            font-size: 0.79rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin-bottom: 5px;
+        }}
+
+        .kpi-num {{
+            font-size: clamp(1.02rem, 1.4vw, 1.32rem);
+            font-weight: 800;
+            white-space: nowrap;
+            letter-spacing: -0.02em;
+        }}
+
+        .tebu-table {{
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            border: 1px solid #E2ECE0;
+            border-radius: 12px;
+            overflow: hidden;
+        }}
+
+        .tebu-table thead th {{
+            background: #EBF4E9;
+            color: #1A422A;
+            font-weight: 700;
+            padding: 8px 12px;
+            text-align: left;
+            border-bottom: 1px solid #D7E5D5;
+        }}
+
+        .tebu-table thead th:last-child {{
+            text-align: right;
+        }}
+
+        .tebu-table tbody td {{
+            padding: 7px 12px;
+            border-bottom: 1px solid #EFF5EE;
+            color: #243A2C;
+        }}
+
+        .tebu-table tbody tr:nth-child(even) {{
+            background: #FAFDF9;
+        }}
+
+        .tebu-table tbody td:last-child {{
+            text-align: right;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            color: #163522;
+        }}
+
+        .slip-pre {{
+            background: #1B2820;
+            color: #E5F3E8;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            line-height: 1.45;
+            padding: 12px;
+            border-radius: 12px;
+            border: 1px solid #2D4636;
+            white-space: pre-wrap;
+            overflow-x: auto;
+            margin-bottom: 8px;
+        }}
+
+        .tebu-info {{
+            background: linear-gradient(135deg, #276E31 0%, #378A3E 100%);
+            color: #FFFFFF;
+            border-radius: 14px;
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 12px;
+            box-shadow: 0 4px 12px rgba(39, 110, 49, 0.2);
+        }}
+
+        .tebu-info-badge {{
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: #F6C834;
+            color: #1A2E1A;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            flex-shrink: 0;
+        }}
+
+        .tebu-info strong {{
+            display: block;
+            font-size: 0.85rem;
+        }}
+
+        .tebu-info span {{
+            font-size: 0.78rem;
+            color: #E3F6E6;
+        }}
+
+        .stButton > button[kind="primary"] {{
+            background: linear-gradient(135deg, #2A7933 0%, #3E9A44 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 12px !important;
+            font-weight: 700 !important;
+            padding: 0.6rem 1.1rem !important;
+        }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    f"""
+    <div class="tebu-hero">
+        <div class="tebu-hero-left">
+            <div class="tebu-hero-icon">🌾</div>
+            <div>
+                <h1 class="tebu-hero-title">Kalkulator Bagi Hasil Kemitraan Tebu</h1>
+                <p class="tebu-hero-sub">Hitung pembagian hasil panen tebu dengan mudah dan akurat</p>
+            </div>
+        </div>
+        <div class="tebu-hero-right">
+            <img src="{URL_GAMBAR_TEBU}" alt="Perkebunan Tebu" class="tebu-banner-thumb" />
+            <div class="tebu-slogan">
+                🌿 Mitra Mandiri Rusman
+            </div>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+nav1, nav2, _ = st.columns([1.45, 1.35, 3.2])
+with nav1:
+    if st.button(
+        "🧮 Data Kemitraan & Input",
+        use_container_width=True,
+        type="primary" if not st.session_state.fokus_ringkasan else "secondary",
+    ):
+        st.session_state.fokus_ringkasan = False
+        st.rerun()
+with nav2:
+    if st.button(
+        "📊 Ringkasan Hasil",
+        use_container_width=True,
+        type="primary" if st.session_state.fokus_ringkasan else "secondary",
+    ):
+        st.session_state.fokus_ringkasan = True
+        st.rerun()
+
+if not st.session_state.fokus_ringkasan:
+    col_input, col_output = st.columns([1.08, 1.22], gap="large")
+    input_container = col_input.container(border=True)
+    output_container = col_output.container(border=True)
+else:
+    output_container = st.container(border=True)
+    input_container = None
+
+nama_mitra = st.session_state.get("inp_nama_mitra", "Mitra Utama")
+nama_petani = st.session_state.get("inp_nama_petani", "Petani")
+lokasi = st.session_state.get("inp_lokasi", "Blok 1")
+tipe_tanam = st.session_state.get("inp_tipe_tanam", "PC (Plant Cane)")
+luas_ha = st.session_state.get("inp_luas_ha", 1.0)
+mode_pendapatan = st.session_state.get("inp_mode_pendapatan", "Input langsung (Rp)")
+pendapatan_kotor = parse_nominal(
+    st.session_state.get("rupiah_pendapatan_kotor", "50.000.000"),
+    default=50_000_000.0,
+)
+if mode_pendapatan != "Input langsung (Rp)":
+    bobot_ton = st.session_state.get("inp_bobot_ton", 60.0)
+    harga_per_ton = parse_nominal(
+        st.session_state.get("rupiah_harga_per_ton", "850.000"),
+        default=850_000.0,
+    )
+    pendapatan_kotor = bobot_ton * harga_per_ton
+
+mode_modal = st.session_state.get("inp_mode_modal", "Rincian per pos (PC / RC)")
+rincian_modal = {}
+if mode_modal == "Rincian per pos (PC / RC)":
+    daftar_pos = POS_PC if tipe_tanam.startswith("PC") else POS_RC
+    prefix = "pc" if tipe_tanam.startswith("PC") else "rc"
+    for pos in daftar_pos:
+        slug = pos.lower().replace(" ", "_")
+        rincian_modal[pos] = parse_nominal(
+            st.session_state.get(f"rupiah_{prefix}_{slug}", "0"),
+            default=0.0,
+        )
+    modal = sum(rincian_modal.values())
+else:
+    modal = parse_nominal(
+        st.session_state.get("rupiah_modal_langsung", "15.000.000"),
+        default=15_000_000.0,
+    )
+
+persen_per_ha = st.session_state.get("inp_persen_per_ha", 10.0)
+porsi_mitra_sisa = st.session_state.get("inp_porsi_mitra_sisa", 50.0)
+biaya_lain = parse_nominal(st.session_state.get("rupiah_biaya_lain", "0"), default=0.0)
+
+hitung_klik = False
+simpan_klik = False
+
+if input_container is not None:
+    with input_container:
+        st.markdown('<div class="card-title-bar">🌿 Data Kemitraan &amp; Input</div>', unsafe_allow_html=True)
+
+        st.markdown('<div class="sub-title-bar">👥 Data Mitra</div>', unsafe_allow_html=True)
         c1, c2 = st.columns(2)
-        nama_mitra = c1.text_input("Nama Mitra", value="Mitra Utama")
-        nama_petani = c2.text_input("Nama Petani / Pemilik Lahan", value="Petani")
-        lokasi = st.text_input("Lokasi / Blok Kebun", value="Blok 1")
-        t1, t2 = st.columns(2)
-        tipe_tanam = t1.selectbox("Tipe Tanam", ["PC (Plant Cane)", "RC (Ratoon Cane)"])
-        luas_ha = t2.number_input("Luas Lahan (Hektare)", min_value=0.01, value=1.0, step=0.25)
+        nama_mitra = c1.text_input("Nama Mitra", value=nama_mitra, key="inp_nama_mitra")
+        nama_petani = c2.text_input("Nama Petani / Pemilik Lahan", value=nama_petani, key="inp_nama_petani")
+        lokasi = st.text_input("Lokasi / Blok Kebun", value=lokasi, key="inp_lokasi")
 
-    with st.container(border=True):
+        t1, t2 = st.columns(2)
+        tipe_tanam = t1.selectbox(
+            "Tipe Tanam",
+            ["PC (Plant Cane)", "RC (Ratoon Cane)"],
+            index=0 if tipe_tanam.startswith("PC") else 1,
+            key="inp_tipe_tanam",
+        )
+        luas_ha = t2.number_input(
+            "Luas Lahan (Hektare)",
+            min_value=0.01,
+            value=float(luas_ha),
+            step=0.25,
+            key="inp_luas_ha",
+        )
+
+        st.divider()
+
+        st.markdown('<div class="sub-title-bar">🚜 Sumber Pendapatan Kotor</div>', unsafe_allow_html=True)
         mode_pendapatan = st.radio(
             "Sumber Pendapatan Kotor",
             ["Input langsung (Rp)", "Hitung dari Bobot (ton) × Harga/ton (Rp)"],
+            index=0 if mode_pendapatan == "Input langsung (Rp)" else 1,
             horizontal=False,
+            label_visibility="collapsed",
+            key="inp_mode_pendapatan",
         )
         if mode_pendapatan == "Input langsung (Rp)":
             pendapatan_kotor = input_rupiah_bertitik(
@@ -213,7 +505,7 @@ with col_input:
             )
         else:
             b1, b2 = st.columns(2)
-            bobot_ton = b1.number_input("Bobot Tebu (ton)", min_value=0.0, value=60.0, step=1.0)
+            bobot_ton = b1.number_input("Bobot Tebu (ton)", min_value=0.0, value=60.0, step=1.0, key="inp_bobot_ton")
             harga_per_ton = input_rupiah_bertitik(
                 "Harga per Ton (Rp)",
                 key="harga_per_ton",
@@ -222,45 +514,72 @@ with col_input:
             pendapatan_kotor = bobot_ton * harga_per_ton
             st.info(f"Perkiraan Pendapatan Kotor: **{format_rp(pendapatan_kotor)}**")
 
-    with st.container(border=True):
+        st.divider()
+
+        st.markdown('<div class="sub-title-bar">⚙️ Input Modal Disetor Mitra</div>', unsafe_allow_html=True)
         mode_modal = st.radio(
             "Input Modal Disetor Mitra",
             ["Rincian per pos (PC / RC)", "Input langsung total modal (Rp)"],
+            index=0 if mode_modal == "Rincian per pos (PC / RC)" else 1,
             horizontal=True,
+            label_visibility="collapsed",
+            key="inp_mode_modal",
         )
 
         rincian_modal = {}
         if mode_modal == "Rincian per pos (PC / RC)":
             daftar_pos = POS_PC if tipe_tanam.startswith("PC") else POS_RC
             st.caption(f"Isi biaya untuk **{tipe_tanam}** (otomatis terjumlah ke Total Modal):")
-            total_pos = 0.0
-            for idx, pos in enumerate(daftar_pos):
+
+            pos_ditampilkan = daftar_pos if st.session_state.tampil_semua_pos else daftar_pos[:5]
+            for pos in daftar_pos:
                 slug = pos.lower().replace(" ", "_")
                 prefix = "pc" if tipe_tanam.startswith("PC") else "rc"
-                val_pos = input_rupiah_bertitik(
-                    f"{idx + 1}. {pos} (Rp)",
-                    key=f"{prefix}_{slug}",
-                    default_val=0.0,
-                )
+                if pos in pos_ditampilkan:
+                    val_pos = input_rupiah_bertitik(
+                        f"{daftar_pos.index(pos) + 1}. {pos} (Rp)",
+                        key=f"{prefix}_{slug}",
+                        default_val=0.0,
+                    )
+                else:
+                    val_pos = parse_nominal(
+                        st.session_state.get(f"rupiah_{prefix}_{slug}", "0"),
+                        default=0.0,
+                    )
                 rincian_modal[pos] = val_pos
-                total_pos += val_pos
-            modal = total_pos
+
+            modal = sum(rincian_modal.values())
             st.success(f"Total Modal {tipe_tanam}: **{format_rp(modal)}**")
+
+            if st.button(
+                "＋ Tampilkan Semua Pos Modal" if not st.session_state.tampil_semua_pos else "Ringkas Pos Modal",
+                use_container_width=True,
+            ):
+                st.session_state.tampil_semua_pos = not st.session_state.tampil_semua_pos
+                st.rerun()
         else:
             modal = input_rupiah_bertitik(
                 "Modal Disetor Mitra (Rp)",
                 key="modal_langsung",
                 default_val=15_000_000.0,
             )
+            rincian_modal = {}
 
         p1, p2 = st.columns(2)
-        persen_per_ha = p1.number_input("Fee per Hektare (%)", min_value=0.0, value=10.0, step=1.0)
+        persen_per_ha = p1.number_input(
+            "Fee per Hektare (%)",
+            min_value=0.0,
+            value=float(persen_per_ha),
+            step=1.0,
+            key="inp_persen_per_ha",
+        )
         porsi_mitra_sisa = p2.number_input(
             "Bagi Sisa Hasil ke Mitra (%)",
             min_value=0.0,
             max_value=100.0,
-            value=50.0,
+            value=float(porsi_mitra_sisa),
             step=5.0,
+            key="inp_porsi_mitra_sisa",
         )
         biaya_lain = input_rupiah_bertitik(
             "Biaya Tambahan Operasional (Rp)",
@@ -268,7 +587,9 @@ with col_input:
             default_val=0.0,
         )
 
-    simpan_klik = st.button("Simpan ke Riwayat Sesi", type="primary", width="stretch")
+        st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        hitung_klik = st.button("🧮 Hitung Sekarang  ›", type="primary", use_container_width=True)
+        simpan_klik = st.button("Simpan ke Riwayat Sesi", use_container_width=True)
 
 inputs_data = {
     "luas_ha": luas_ha,
@@ -288,6 +609,12 @@ meta_data = {
 
 hasil = hitung_bagi_hasil(**inputs_data)
 teks_slip = buat_teks_slip(meta_data, inputs_data, hasil, rincian_modal)
+pdf_bytes = buat_pdf_rincian_dan_slip(meta_data, inputs_data, hasil, rincian_modal, teks_slip)
+
+if hitung_klik:
+    st.session_state.fokus_ringkasan = True
+    st.toast("Perhitungan diperbarui & Ringkasan Hasil diaktifkan!", icon="🌾")
+    st.rerun()
 
 if simpan_klik:
     st.session_state.riwayat.append({
@@ -307,55 +634,137 @@ if simpan_klik:
         "Total Mitra": format_rp(hasil["total_diterima_mitra"]),
         "Total Petani": format_rp(hasil["total_diterima_petani"]),
     })
-    st.success("Perhitungan ditambahkan ke riwayat sesi.")
+    st.toast("Perhitungan ditambahkan ke riwayat sesi.", icon="✅")
 
-with col_output:
-    st.subheader("Ringkasan Hasil")
+with output_container:
+    label_mode = " (Mode Aktif)" if st.session_state.fokus_ringkasan else ""
+    st.markdown(
+        f'<div class="card-title-bar"><span>📊 Ringkasan Hasil{label_mode}</span></div>',
+        unsafe_allow_html=True,
+    )
 
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Total Diterima Mitra", format_rp(hasil["total_diterima_mitra"]))
-    m2.metric("Total Diterima Petani", format_rp(hasil["total_diterima_petani"]))
-    m3.metric("Sisa / Laba Bersih", format_rp(hasil["laba_bersih"]))
+    if st.session_state.fokus_ringkasan:
+        st.info(
+            f"Menampilkan **Ringkasan Hasil** untuk **{meta_data['nama_mitra']}** — "
+            f"Petani: **{meta_data['nama_petani']}** | Blok: **{meta_data['lokasi']}** | "
+            f"Tipe: **{meta_data['tipe_tanam']}** ({luas_ha:g} Ha). "
+            f"Klik **🧮 Data Kemitraan & Input** di atas untuk mengubah data."
+        )
 
-    with st.container(border=True):
-        st.markdown("**Rincian Komponen Perhitungan**")
-        rincian_df = pd.DataFrame([
-            {"Komponen": "Pendapatan Kotor", "Nilai": format_rp(pendapatan_kotor)},
-            {
-                "Komponen": f"Fee Lahan ({persen_per_ha:g}%/ha × {luas_ha:g} ha = {hasil['total_persen_ha']:g}%)",
-                "Nilai": format_rp(hasil["fee_hektare"]),
-            },
-            {"Komponen": "Biaya Tambahan Operasional", "Nilai": format_rp(biaya_lain)},
-            {"Komponen": f"Total Modal Mitra ({tipe_tanam})", "Nilai": format_rp(modal)},
-            {"Komponen": "Pengembalian Modal Mitra", "Nilai": format_rp(hasil["pengembalian_modal"])},
-            {"Komponen": "Sisa Modal Belum Kembali", "Nilai": format_rp(hasil["sisa_modal_belum_kembali"])},
-            {
-                "Komponen": f"Bagian Sisa Hasil Mitra ({porsi_mitra_sisa:g}%)",
-                "Nilai": format_rp(hasil["bagian_mitra_sisa"]),
-            },
-            {
-                "Komponen": f"Bagian Sisa Hasil Petani ({100 - porsi_mitra_sisa:g}%)",
-                "Nilai": format_rp(hasil["bagian_petani_sisa"]),
-            },
-        ])
-        st.dataframe(rincian_df, hide_index=True, width="stretch")
+    st.markdown(
+        f"""
+        <div class="kpi-row">
+            <div class="kpi-box kpi-box-mitra">
+                <div class="kpi-icon">🤝</div>
+                <div class="kpi-title">Total Diterima<br>Mitra</div>
+                <div class="kpi-num">{format_rp(hasil["total_diterima_mitra"])}</div>
+            </div>
+            <div class="kpi-box kpi-box-petani">
+                <div class="kpi-icon">👨‍🌾</div>
+                <div class="kpi-title">Total Diterima<br>Petani</div>
+                <div class="kpi-num">{format_rp(hasil["total_diterima_petani"])}</div>
+            </div>
+            <div class="kpi-box kpi-box-laba">
+                <div class="kpi-icon">💰</div>
+                <div class="kpi-title">Sisa / Laba Bersih</div>
+                <div class="kpi-num">{format_rp(hasil["laba_bersih"])}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    if rincian_modal:
-        with st.container(border=True):
-            st.markdown(f"**Rincian Pos Modal ({tipe_tanam})**")
-            pos_df = pd.DataFrame([
-                {"Pos Kegiatan": pos, "Biaya": format_rp(nilai)}
+    st.markdown('<div class="sub-title-bar">🥧 Rincian Komponen Perhitungan</div>', unsafe_allow_html=True)
+    komponen_rows = [
+        ("Pendapatan Kotor", format_rp(pendapatan_kotor)),
+        (
+            f"Fee Lahan ({persen_per_ha:g}%/ha × {luas_ha:g} ha = {hasil['total_persen_ha']:g}%)",
+            format_rp(hasil["fee_hektare"]),
+        ),
+        ("Biaya Tambahan Operasional", format_rp(biaya_lain)),
+        (f"Total Modal Mitra ({tipe_tanam})", format_rp(modal)),
+        ("Pengembalian Modal Mitra", format_rp(hasil["pengembalian_modal"])),
+        ("Sisa Modal Belum Kembali", format_rp(hasil["sisa_modal_belum_kembali"])),
+        (f"Bagian Sisa Hasil Mitra ({porsi_mitra_sisa:g}%)", format_rp(hasil["bagian_mitra_sisa"])),
+        (f"Bagian Sisa Hasil Petani ({100 - porsi_mitra_sisa:g}%)", format_rp(hasil["bagian_petani_sisa"])),
+    ]
+    tr_komponen = "".join(
+        f"<tr><td>{nama}</td><td>{nilai}</td></tr>" for nama, nilai in komponen_rows
+    )
+    st.markdown(
+        f"""
+        <table class="tebu-table">
+            <thead>
+                <tr><th>Komponen</th><th>Nilai</th></tr>
+            </thead>
+            <tbody>{tr_komponen}</tbody>
+        </table>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
+
+    sub_pos, sub_slip = st.columns([1, 1.08], gap="medium")
+
+    with sub_pos:
+        st.markdown(f'<div class="sub-title-bar">🌱 Rincian Pos Modal ({tipe_tanam})</div>', unsafe_allow_html=True)
+        if rincian_modal:
+            tr_pos = "".join(
+                f"<tr><td>{pos}</td><td>{format_rp(nilai)}</td></tr>"
                 for pos, nilai in rincian_modal.items()
-            ])
-            st.dataframe(pos_df, hide_index=True, width="stretch")
+            )
+            st.markdown(
+                f"""
+                <table class="tebu-table">
+                    <thead>
+                        <tr><th>Pos Kegiatan</th><th>Biaya</th></tr>
+                    </thead>
+                    <tbody>{tr_pos}</tbody>
+                </table>
+                """,
+                unsafe_allow_html=True,
+            )
+        else:
+            st.caption("Input menggunakan total modal langsung.")
 
-    st.markdown("**Slip Teks (Siap Salin / Unduh)**")
-    st.code(teks_slip, language="text")
-    st.download_button(
-        label="Unduh Slip (.txt)",
-        data=teks_slip.encode("utf-8"),
-        file_name="slip_bagi_hasil_tebu.txt",
-        mime="text/plain",
+    with sub_slip:
+        st.markdown('<div class="sub-title-bar">🧾 Slip Teks (Siap Salin / Unduh)</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="slip-pre">{teks_slip}</div>', unsafe_allow_html=True)
+
+        b_salin, b_unduh = st.columns(2)
+        with b_salin:
+            if st.button("📋 Salin", use_container_width=True):
+                escaped = (
+                    teks_slip.replace("\\", "\\\\")
+                    .replace("`", "\\`")
+                    .replace("$", "\\$")
+                )
+                components.html(
+                    f"<script>navigator.clipboard.writeText(`{escaped}`);</script>",
+                    height=0,
+                )
+                st.toast("Slip berhasil disalin!", icon="✅")
+        with b_unduh:
+            st.download_button(
+                label="⬇️ Unduh PDF",
+                data=pdf_bytes,
+                file_name="rincian_dan_slip_bagi_hasil_tebu.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
+
+    st.markdown(
+        """
+        <div class="tebu-info">
+            <div class="tebu-info-badge">💡</div>
+            <div>
+                <strong>Informasi</strong>
+                <span>Hasil perhitungan berdasarkan input data kemitraan yang Anda masukkan.</span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 if st.session_state.riwayat:
