@@ -67,24 +67,39 @@ def hitung_bagi_hasil(
     persen_per_ha: float,
     biaya_lain: float,
     porsi_mitra_sisa: float,
+    persen_do_per_ha: float = 0.0,
 ) -> dict:
+    """
+    - Fee per Hektare: diambil dari Total Modal Produksi x (% per ha * luas_ha) [bawaan 10%]
+    - Jatah DO: diambil dari Total Pendapatan Kotor x (% DO per ha * luas_ha)
+    - Bagian Bagi Sisa Hasil ke Mitra (%): diambil dari Pendapatan / Sisa Bersih
+    - Total Diterima Mitra = Fee per Ha + Pengembalian Modal + Bagian Bagi Sisa Hasil ke Mitra (%)
+    - Total Diterima DO = % Jatah DO
+    - Total Diterima Petani = Bagian sisa hasil untuk Petani (dari Pendapatan Bersih)
+    """
     total_persen_ha = luas_ha * persen_per_ha
-    fee_hektare = pendapatan_kotor * (total_persen_ha / 100.0)
+    fee_hektare = modal * (total_persen_ha / 100.0)
 
-    sisa_setelah_fee_biaya = max(0.0, pendapatan_kotor - fee_hektare - biaya_lain)
-    pengembalian_modal = min(modal, sisa_setelah_fee_biaya)
+    total_persen_do = luas_ha * persen_do_per_ha
+    bagian_do = pendapatan_kotor * (total_persen_do / 100.0)
+
+    sisa_setelah_potongan = max(0.0, pendapatan_kotor - fee_hektare - bagian_do - biaya_lain)
+    pengembalian_modal = min(modal, sisa_setelah_potongan)
     sisa_modal_belum_kembali = max(0.0, modal - pengembalian_modal)
 
-    laba_bersih = pendapatan_kotor - fee_hektare - biaya_lain - pengembalian_modal
+    laba_bersih = pendapatan_kotor - fee_hektare - bagian_do - biaya_lain - pengembalian_modal
     bagian_mitra_sisa = max(0.0, laba_bersih * (porsi_mitra_sisa / 100.0))
     bagian_petani_sisa = max(0.0, laba_bersih - bagian_mitra_sisa)
 
-    total_diterima_mitra = pengembalian_modal + fee_hektare + bagian_mitra_sisa
+    total_diterima_mitra = fee_hektare + pengembalian_modal + bagian_mitra_sisa
+    total_diterima_do = bagian_do
     total_diterima_petani = bagian_petani_sisa
 
     return {
         "total_persen_ha": total_persen_ha,
         "fee_hektare": fee_hektare,
+        "total_persen_do": total_persen_do,
+        "bagian_do": bagian_do,
         "pengembalian_modal": pengembalian_modal,
         "sisa_modal_belum_kembali": sisa_modal_belum_kembali,
         "laba_bersih": laba_bersih,
@@ -92,6 +107,7 @@ def hitung_bagi_hasil(
         "bagian_petani_sisa": bagian_petani_sisa,
         "total_diterima_mitra": total_diterima_mitra,
         "total_diterima_petani": total_diterima_petani,
+        "total_diterima_do": total_diterima_do,
     }
 
 
@@ -109,10 +125,12 @@ def buat_teks_slip(meta: dict, inputs: dict, hasil: dict, rincian_modal: dict) -
         f"Luas Lahan      : {inputs['luas_ha']:g} Ha",
         "--------------------------------------------------",
         f"Pendapatan Kotor  : {format_rp(inputs['pendapatan_kotor'])}",
-        f"Fee ({inputs['persen_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_ha']:g}%)",
+        f"Total Modal Prod. : {format_rp(inputs['modal'])}",
+        f"Fee ({inputs['persen_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_ha']:g}% dr Modal)",
         f"                  : {format_rp(hasil['fee_hektare'])}",
+        f"Jatah DO ({inputs['persen_do_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_do']:g}% dr Kotor)",
+        f"                  : {format_rp(hasil['bagian_do'])}",
         f"Biaya Tambahan    : {format_rp(inputs['biaya_lain'])}",
-        f"Total Modal Mitra : {format_rp(inputs['modal'])}",
     ]
     if rincian_modal:
         for pos, nilai in rincian_modal.items():
@@ -124,12 +142,13 @@ def buat_teks_slip(meta: dict, inputs: dict, hasil: dict, rincian_modal: dict) -
 
     lines.extend([
         "--------------------------------------------------",
-        f"Sisa / Laba Bersih: {format_rp(hasil['laba_bersih'])}",
+        f"Pendapatan Bersih : {format_rp(hasil['laba_bersih'])}",
         f"  - Mitra ({inputs['porsi_mitra_sisa']:g}%) : {format_rp(hasil['bagian_mitra_sisa'])}",
         f"  - Petani ({porsi_petani:g}%): {format_rp(hasil['bagian_petani_sisa'])}",
         "--------------------------------------------------",
         f"TOTAL DITERIMA MITRA  : {format_rp(hasil['total_diterima_mitra'])}",
         f"TOTAL DITERIMA PETANI : {format_rp(hasil['total_diterima_petani'])}",
+        f"TOTAL DITERIMA DO     : {format_rp(hasil['total_diterima_do'])}",
         "==================================================",
     ])
     return "\n".join(lines)
@@ -182,19 +201,24 @@ def buat_pdf_rincian_dan_slip(
         porsi_petani = 100.0 - inputs["porsi_mitra_sisa"]
         komponen = [
             ("Pendapatan Kotor", format_rp(inputs["pendapatan_kotor"])),
+            (f"Total Modal Produksi ({meta['tipe_tanam']})", format_rp(inputs["modal"])),
             (
-                f"Fee Lahan ({inputs['persen_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_ha']:g}%)",
+                f"Fee Lahan ({inputs['persen_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_ha']:g}% dr Modal)",
                 format_rp(hasil["fee_hektare"]),
             ),
+            (
+                f"Jatah DO ({inputs['persen_do_per_ha']:g}%/ha x {inputs['luas_ha']:g} ha = {hasil['total_persen_do']:g}% dr Kotor)",
+                format_rp(hasil["bagian_do"]),
+            ),
             ("Biaya Tambahan Operasional", format_rp(inputs["biaya_lain"])),
-            (f"Total Modal Mitra ({meta['tipe_tanam']})", format_rp(inputs["modal"])),
             ("Pengembalian Modal Mitra", format_rp(hasil["pengembalian_modal"])),
             ("Sisa Modal Belum Kembali", format_rp(hasil["sisa_modal_belum_kembali"])),
-            ("Sisa / Laba Bersih", format_rp(hasil["laba_bersih"])),
-            (f"Bagian Sisa Hasil Mitra ({inputs['porsi_mitra_sisa']:g}%)", format_rp(hasil["bagian_mitra_sisa"])),
+            ("Pendapatan / Sisa Bersih", format_rp(hasil["laba_bersih"])),
+            (f"Bagian Bagi Sisa Hasil ke Mitra ({inputs['porsi_mitra_sisa']:g}%)", format_rp(hasil["bagian_mitra_sisa"])),
             (f"Bagian Sisa Hasil Petani ({porsi_petani:g}%)", format_rp(hasil["bagian_petani_sisa"])),
             ("TOTAL DITERIMA MITRA", format_rp(hasil["total_diterima_mitra"])),
             ("TOTAL DITERIMA PETANI", format_rp(hasil["total_diterima_petani"])),
+            ("TOTAL DITERIMA DO", format_rp(hasil["total_diterima_do"])),
         ]
 
         for label, nilai in komponen:
@@ -243,17 +267,19 @@ def buat_pdf_rincian_dan_slip(
         baris_rincian = [
             f"Rincian Biaya ({meta['tipe_tanam']}):",
             f"  Pendapatan Kotor: {format_rp(inputs['pendapatan_kotor'])}",
-            f"  Fee Lahan ({hasil['total_persen_ha']:g}%): {format_rp(hasil['fee_hektare'])}",
+            f"  Total Modal Produksi: {format_rp(inputs['modal'])}",
+            f"  Fee Lahan ({hasil['total_persen_ha']:g}% dr Modal): {format_rp(hasil['fee_hektare'])}",
+            f"  Jatah DO ({hasil['total_persen_do']:g}% dr Kotor): {format_rp(hasil['bagian_do'])}",
             f"  Biaya Tambahan Operasional: {format_rp(inputs['biaya_lain'])}",
-            f"  Total Modal Mitra: {format_rp(inputs['modal'])}",
         ]
         for pos, nilai in rincian_modal.items():
             baris_rincian.append(f"    - {pos}: {format_rp(nilai)}")
         baris_rincian.extend([
             f"  Pengembalian Modal: {format_rp(hasil['pengembalian_modal'])}",
-            f"  Sisa / Laba Bersih: {format_rp(hasil['laba_bersih'])}",
+            f"  Pendapatan Bersih: {format_rp(hasil['laba_bersih'])}",
             f"  Total Diterima Mitra ({inputs['porsi_mitra_sisa']:g}%): {format_rp(hasil['total_diterima_mitra'])}",
             f"  Total Diterima Petani ({porsi_petani:g}%): {format_rp(hasil['total_diterima_petani'])}",
+            f"  Total Diterima DO: {format_rp(hasil['total_diterima_do'])}",
             "",
         ])
         gabungan = "\n".join(baris_rincian) + teks_slip

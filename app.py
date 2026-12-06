@@ -231,7 +231,7 @@ st.markdown(
             color: #1B2D18;
         }}
 
-        .kpi-box-laba {{
+        .kpi-box-do {{
             background: linear-gradient(145deg, #1D5C2C 0%, #2C7A3B 100%);
             color: #FFFFFF;
         }}
@@ -248,7 +248,7 @@ st.markdown(
         }}
 
         .kpi-box-mitra .kpi-icon,
-        .kpi-box-laba .kpi-icon {{
+        .kpi-box-do .kpi-icon {{
             background: rgba(255, 255, 255, 0.18);
         }}
 
@@ -286,6 +286,7 @@ st.markdown(
             padding: 8px 12px;
             text-align: left;
             border-bottom: 1px solid #D7E5D5;
+            white-space: nowrap;
         }}
 
         .tebu-table thead th:last-child {{
@@ -307,6 +308,7 @@ st.markdown(
             font-family: 'JetBrains Mono', monospace;
             font-weight: 600;
             color: #163522;
+            white-space: nowrap;
         }}
 
         .slip-pre {{
@@ -455,6 +457,7 @@ else:
     )
 
 persen_per_ha = st.session_state.get("inp_persen_per_ha", 10.0)
+persen_do_per_ha = st.session_state.get("inp_persen_do_per_ha", 0.0)
 porsi_mitra_sisa = st.session_state.get("inp_porsi_mitra_sisa", 50.0)
 biaya_lain = parse_nominal(st.session_state.get("rupiah_biaya_lain", "0"), default=0.0)
 
@@ -567,14 +570,22 @@ if input_container is not None:
 
         p1, p2 = st.columns(2)
         persen_per_ha = p1.number_input(
-            "Fee per Hektare (%)",
+            "Fee per Hektare (% dr Modal)",
             min_value=0.0,
             value=float(persen_per_ha),
             step=1.0,
             key="inp_persen_per_ha",
         )
-        porsi_mitra_sisa = p2.number_input(
-            "Bagi Sisa Hasil ke Mitra (%)",
+        persen_do_per_ha = p2.number_input(
+            "% Jatah DO per Hektare (dr Kotor)",
+            min_value=0.0,
+            value=float(persen_do_per_ha),
+            step=0.5,
+            key="inp_persen_do_per_ha",
+        )
+
+        porsi_mitra_sisa = st.number_input(
+            "Bagian Bagi Sisa Hasil ke Mitra (% dr Bersih)",
             min_value=0.0,
             max_value=100.0,
             value=float(porsi_mitra_sisa),
@@ -598,6 +609,7 @@ inputs_data = {
     "persen_per_ha": persen_per_ha,
     "biaya_lain": biaya_lain,
     "porsi_mitra_sisa": porsi_mitra_sisa,
+    "persen_do_per_ha": persen_do_per_ha,
 }
 meta_data = {
     "tanggal": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -625,14 +637,17 @@ if simpan_klik:
         "Tipe": meta_data["tipe_tanam"],
         "Luas (Ha)": luas_ha,
         "Pendapatan Kotor": format_rp(pendapatan_kotor),
-        "Fee Ha (%)": hasil["total_persen_ha"],
+        "Modal Produksi": format_rp(modal),
+        "Fee Ha (% dr Modal)": hasil["total_persen_ha"],
         "Nominal Fee Ha": format_rp(hasil["fee_hektare"]),
+        "Jatah DO": format_rp(hasil["bagian_do"]),
         "Biaya Lain": format_rp(biaya_lain),
-        "Modal": format_rp(modal),
         "Kembali Modal": format_rp(hasil["pengembalian_modal"]),
-        "Laba Bersih": format_rp(hasil["laba_bersih"]),
+        "Pendapatan Bersih": format_rp(hasil["laba_bersih"]),
+        "Bagian Sisa Mitra": format_rp(hasil["bagian_mitra_sisa"]),
         "Total Mitra": format_rp(hasil["total_diterima_mitra"]),
         "Total Petani": format_rp(hasil["total_diterima_petani"]),
+        "Total DO": format_rp(hasil["total_diterima_do"]),
     })
     st.toast("Perhitungan ditambahkan ke riwayat sesi.", icon="✅")
 
@@ -664,10 +679,10 @@ with output_container:
                 <div class="kpi-title">Total Diterima<br>Petani</div>
                 <div class="kpi-num">{format_rp(hasil["total_diterima_petani"])}</div>
             </div>
-            <div class="kpi-box kpi-box-laba">
-                <div class="kpi-icon">💰</div>
-                <div class="kpi-title">Sisa / Laba Bersih</div>
-                <div class="kpi-num">{format_rp(hasil["laba_bersih"])}</div>
+            <div class="kpi-box kpi-box-do">
+                <div class="kpi-icon">📄</div>
+                <div class="kpi-title">Total Diterima<br>DO</div>
+                <div class="kpi-num">{format_rp(hasil["total_diterima_do"])}</div>
             </div>
         </div>
         """,
@@ -677,16 +692,21 @@ with output_container:
     st.markdown('<div class="sub-title-bar">🥧 Rincian Komponen Perhitungan</div>', unsafe_allow_html=True)
     komponen_rows = [
         ("Pendapatan Kotor", format_rp(pendapatan_kotor)),
+        (f"Total Modal Produksi ({tipe_tanam})", format_rp(modal)),
         (
-            f"Fee Lahan ({persen_per_ha:g}%/ha × {luas_ha:g} ha = {hasil['total_persen_ha']:g}%)",
+            f"Fee Lahan ({persen_per_ha:g}%/ha × {luas_ha:g} ha = {hasil['total_persen_ha']:g}% dr Modal)",
             format_rp(hasil["fee_hektare"]),
         ),
+        (
+            f"Jatah DO ({persen_do_per_ha:g}%/ha × {luas_ha:g} ha = {hasil['total_persen_do']:g}% dr Kotor)",
+            format_rp(hasil["bagian_do"]),
+        ),
         ("Biaya Tambahan Operasional", format_rp(biaya_lain)),
-        (f"Total Modal Mitra ({tipe_tanam})", format_rp(modal)),
         ("Pengembalian Modal Mitra", format_rp(hasil["pengembalian_modal"])),
         ("Sisa Modal Belum Kembali", format_rp(hasil["sisa_modal_belum_kembali"])),
-        (f"Bagian Sisa Hasil Mitra ({porsi_mitra_sisa:g}%)", format_rp(hasil["bagian_mitra_sisa"])),
-        (f"Bagian Sisa Hasil Petani ({100 - porsi_mitra_sisa:g}%)", format_rp(hasil["bagian_petani_sisa"])),
+        ("Pendapatan / Sisa Bersih", format_rp(hasil["laba_bersih"])),
+        (f"Bagian Bagi Sisa Hasil ke Mitra ({porsi_mitra_sisa:g}% dr Bersih)", format_rp(hasil["bagian_mitra_sisa"])),
+        (f"Bagian Sisa Hasil Petani ({100 - porsi_mitra_sisa:g}% dr Bersih)", format_rp(hasil["bagian_petani_sisa"])),
     ]
     tr_komponen = "".join(
         f"<tr><td>{nama}</td><td>{nilai}</td></tr>" for nama, nilai in komponen_rows
@@ -760,7 +780,7 @@ with output_container:
             <div class="tebu-info-badge">💡</div>
             <div>
                 <strong>Informasi</strong>
-                <span>Hasil perhitungan berdasarkan input data kemitraan yang Anda masukkan.</span>
+                <span>Fee per Ha = % × Total Modal Produksi; Jatah DO = % × Pendapatan Kotor; Bagian Bagi Sisa Hasil ke Mitra (%) = % × Pendapatan Bersih.</span>
             </div>
         </div>
         """,
