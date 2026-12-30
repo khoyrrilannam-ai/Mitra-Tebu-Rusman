@@ -75,6 +75,21 @@ WARNA_STATUS = {
 }
 
 
+def parse_koordinat_petak(teks: str):
+    """Membaca format 'lat, lon' dari Google Maps."""
+    if not teks or "," not in teks:
+        return None
+    parts = [p.strip() for p in teks.split(",")[:2]]
+    try:
+        lat = float(parts[0])
+        lon = float(parts[1])
+    except ValueError:
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None
+    return lat, lon
+
+
 def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: str = "") -> float:
     state_key = f"rupiah_{key}"
     if state_key not in st.session_state:
@@ -535,7 +550,6 @@ if st.session_state.menu_aktif in ("kalkulator", "ringkasan"):
         with input_container:
             st.markdown('<div class="card-title-bar">🌿 Data Kemitraan &amp; Input</div>', unsafe_allow_html=True)
 
-            # Fitur tarik data otomatis dari daftar lahan
             st.markdown('<div class="sub-title-bar">📍 Tarik Otomatis dari Data Kebun</div>', unsafe_allow_html=True)
             opsi_lahan = ["-- Input Manual --"] + [l["nama_blok"] for l in st.session_state.daftar_lahan]
             pilih_blok = st.selectbox(
@@ -913,7 +927,6 @@ elif st.session_state.menu_aktif == "peta":
             f"{sum(1 for l in st.session_state.daftar_lahan if l['status_lahan'] in ('Siap Panen', 'Perlu Perawatan / Hama'))} Blok",
         )
 
-        # Titik tengah peta mengikuti lahan pertama
         center_lat = st.session_state.daftar_lahan[0]["lat"] if st.session_state.daftar_lahan else -4.8765
         center_lon = st.session_state.daftar_lahan[0]["lon"] if st.session_state.daftar_lahan else 105.2345
 
@@ -934,13 +947,14 @@ elif st.session_state.menu_aktif == "peta":
                 Varietas: {lahan['varietas']} ({lahan['tipe']})<br>
                 Status: {lahan['status_lahan']}<br>
                 Luas: {lahan['luas_ha']} Ha<br>
+                Koordinat Petak Lahan: {lahan['lat']:.6f}, {lahan['lon']:.6f}<br>
                 pH Tanah: {lahan['ph_tanah']} | Drainase: {lahan['drainase']}<br>
                 <i>{lahan['catatan']}</i>
             </div>
             """
             folium.Marker(
                 location=[lahan["lat"], lahan["lon"]],
-                popup=folium.Popup(popup_html, max_width=280),
+                popup=folium.Popup(popup_html, max_width=290),
                 tooltip=f"{lahan['nama_blok']} ({lahan['luas_ha']} Ha)",
                 icon=folium.Icon(color=WARNA_STATUS.get(lahan["status_lahan"], "green"), icon="leaf"),
             ).add_to(peta)
@@ -957,17 +971,45 @@ elif st.session_state.menu_aktif == "lahan":
         st.markdown('<div class="card-title-bar">🌱 Profil &amp; Kondisi Lahan Mitra</div>', unsafe_allow_html=True)
 
         if st.session_state.daftar_lahan:
-            df_lahan = pd.DataFrame(st.session_state.daftar_lahan)[
-                ["nama_blok", "petani", "varietas", "tipe", "status_lahan", "luas_ha", "ph_tanah", "drainase", "irigasi", "catatan"]
-            ]
-            df_lahan.columns = [
-                "Nama Blok", "Petani", "Varietas", "Tipe Tanam", "Status Peta",
-                "Luas (Ha)", "pH Tanah", "Drainase", "Irigasi", "Catatan Lapangan"
-            ]
+            df_lahan = pd.DataFrame(
+                [
+                    {
+                        "Nama Blok": l["nama_blok"],
+                        "Petani": l["petani"],
+                        "Varietas": l["varietas"],
+                        "Tipe Tanam": l["tipe"],
+                        "Status Peta": l["status_lahan"],
+                        "Luas (Ha)": l["luas_ha"],
+                        "Koordinat Petak Lahan": f"{l['lat']:.6f}, {l['lon']:.6f}",
+                        "pH Tanah": l["ph_tanah"],
+                        "Drainase": l["drainase"],
+                        "Irigasi": l["irigasi"],
+                        "Catatan Lapangan": l["catatan"],
+                    }
+                    for l in st.session_state.daftar_lahan
+                ]
+            )
             st.dataframe(df_lahan, use_container_width=True, hide_index=True)
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Data Kebun Baru</div>', unsafe_allow_html=True)
+
+        with st.expander("🖱️ Opsional: Ambil Koordinat dengan Klik Langsung di Peta"):
+            center_lat = st.session_state.daftar_lahan[0]["lat"] if st.session_state.daftar_lahan else -4.8765
+            center_lon = st.session_state.daftar_lahan[0]["lon"] if st.session_state.daftar_lahan else 105.2345
+            peta_pilih = folium.Map(location=[center_lat, center_lon], zoom_start=13, tiles=None)
+            folium.TileLayer(
+                tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+                attr="Esri",
+                name="Peta Satelit",
+            ).add_to(peta_pilih)
+            klik_data = st_folium(peta_pilih, width=None, height=320, use_container_width=True, key="peta_pilih_coord")
+            if klik_data and klik_data.get("last_clicked"):
+                lat_k = klik_data["last_clicked"]["lat"]
+                lon_k = klik_data["last_clicked"]["lng"]
+                st.session_state["f_koordinat_petak"] = f"{lat_k:.6f}, {lon_k:.6f}"
+                st.info(f"Koordinat terpilih: **{lat_k:.6f}, {lon_k:.6f}** (sudah diisikan ke kolom di bawah).")
+
         with st.form("form_tambah_lahan", clear_on_submit=True):
             c1, c2 = st.columns(2)
             f_blok = c1.text_input("Nama Blok / Lokasi", placeholder="Contoh: Blok C1 - Terbanggi")
@@ -979,12 +1021,21 @@ elif st.session_state.menu_aktif == "lahan":
             f_ph = c1.number_input("pH Tanah", min_value=3.0, max_value=9.0, value=6.0, step=0.1)
             f_drainase = c2.selectbox("Kondisi Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
             f_irigasi = c1.selectbox("Sumber Air / Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
-            f_lat = c1.number_input("Latitude", value=-4.876500, format="%.6f")
-            f_lon = c2.number_input("Longitude", value=105.234500, format="%.6f")
+            f_koordinat = c2.text_input(
+                "Koordinat Petak Lahan",
+                value=st.session_state.get("f_koordinat_petak", "-4.876500, 105.234500"),
+                help="Tempel langsung dari Google Maps (format: latitude, longitude) atau klik peta di atas.",
+            )
             f_catatan = st.text_area("Catatan Kondisi Lahan / Hama / Pemupukan")
 
             if st.form_submit_button("Simpan Data Lahan", type="primary", use_container_width=True):
-                if f_blok.strip() and f_petani.strip():
+                parsed = parse_koordinat_petak(f_koordinat)
+                if not f_blok.strip() or not f_petani.strip():
+                    st.warning("Nama Blok dan Nama Petani wajib diisi.")
+                elif parsed is None:
+                    st.error("Format Koordinat Petak Lahan tidak valid. Gunakan format: -4.876500, 105.234500")
+                else:
+                    f_lat, f_lon = parsed
                     st.session_state.daftar_lahan.append({
                         "nama_blok": f_blok.strip(),
                         "petani": f_petani.strip(),
@@ -999,7 +1050,6 @@ elif st.session_state.menu_aktif == "lahan":
                         "lon": f_lon,
                         "catatan": f_catatan.strip() or "-",
                     })
+                    st.session_state.pop("f_koordinat_petak", None)
                     st.success(f"Data **{f_blok}** berhasil disimpan! Sekarang otomatis muncul di Peta Kebun dan pilihan Kalkulator.")
                     st.rerun()
-                else:
-                    st.warning("Nama Blok dan Nama Petani wajib diisi.")
