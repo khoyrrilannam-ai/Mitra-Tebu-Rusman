@@ -23,6 +23,7 @@ from bagi_hasil_tebu import (
 
 URL_GAMBAR_TEBU = "https://sumbersaripetung.com/wp-content/uploads/2014/11/sumbersaripetung-perkebunan-tebu.jpg"
 DATA_FILE = Path(__file__).resolve().parent / "data_mitra_tebu.json"
+MIN_TITIK_KELILING = 4
 
 st.set_page_config(
     page_title="Mitra Tebu Rusman",
@@ -170,6 +171,21 @@ def parse_poligon_keliling(teks: str):
             return None
         pts.append([parsed[0], parsed[1]])
     return pts
+
+
+def validasi_poligon_dan_pusat(parsed_c, parsed_p):
+    if parsed_p is None:
+        return False, "Format titik keliling tidak valid. Gunakan 1 baris = lat, lon."
+    if len(parsed_p) < MIN_TITIK_KELILING:
+        return (
+            False,
+            f"Titik keliling minimal {MIN_TITIK_KELILING} titik. Untuk lahan bentuk L atau berliku, isi {MIN_TITIK_KELILING} titik atau lebih berurutan.",
+        )
+    if parsed_c is None:
+        lat, lon = centroid_poligon(parsed_p)
+    else:
+        lat, lon = parsed_c
+    return True, (lat, lon)
 
 
 def hitung_luas_poligon_ha(pts) -> float:
@@ -333,6 +349,11 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
             draft.append(pt_baru)
             st.rerun()
 
+    st.caption(
+        f"Titik terkumpul: **{len(draft)}** (minimal **{MIN_TITIK_KELILING}** titik; "
+        "bentuk L/berliku bisa 4, 6, 8+ titik berurutan)."
+    )
+
     b1, b2, b3 = st.columns(3)
     if b1.button("↩️ Hapus Titik", key=f"del_{prefix_key}", use_container_width=True) and draft:
         draft.pop()
@@ -344,9 +365,11 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
         st.session_state[f"poly_txt_{prefix_key}"] = "\n".join(f"{p[0]:.6f}, {p[1]:.6f}" for p in draft)
         c_lat, c_lon = centroid_poligon(draft)
         st.session_state[f"coord_txt_{prefix_key}"] = f"{c_lat:.6f}, {c_lon:.6f}"
-        if len(draft) >= 3:
+        if len(draft) >= MIN_TITIK_KELILING:
             st.session_state[f"luas_draft_{prefix_key}"] = round(hitung_luas_poligon_ha(draft), 2)
-        st.toast("Titik keliling diterapkan ke form.", icon="✅")
+            st.toast("Titik keliling & estimasi luas diterapkan ke form.", icon="✅")
+        else:
+            st.toast(f"Titik diterapkan. Tambah hingga minimal {MIN_TITIK_KELILING} titik untuk simpan.", icon="⚠️")
         st.rerun()
 
 
@@ -561,20 +584,24 @@ if st.session_state.halaman_aktif == "non_tebu":
             f_luas = c1.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
             f_air = c2.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
             f_coord = c1.text_input("Koordinat Pusat", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
-            f_poly_txt = st.text_area("Titik Keliling (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=95)
+            f_poly_txt = st.text_area(
+                f"Titik Keliling (minimal {MIN_TITIK_KELILING} baris; bentuk L isi 4–8+ titik berurutan)",
+                value=st.session_state.get("poly_txt_nt", ""),
+                placeholder="-5.4496, 105.2695\n-5.4496, 105.2705\n-5.4504, 105.2705\n-5.4504, 105.2695",
+                height=105,
+            )
             f_catatan = st.text_area("Catatan Kondisi Lahan")
 
             if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
+                ok_val, hasil_val = validasi_poligon_dan_pusat(parsed_c, parsed_p)
                 if not f_blok.strip() or not f_tanaman.strip():
                     st.warning("Nama Petak dan Jenis Tanaman wajib diisi.")
-                elif parsed_p is None:
-                    st.error("Format titik keliling tidak valid.")
-                elif parsed_c is None and len(parsed_p) < 3:
-                    st.error("Isi Koordinat Pusat yang valid atau minimal 3 titik keliling.")
+                elif not ok_val:
+                    st.error(hasil_val)
                 else:
-                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
+                    lat, lon = hasil_val
                     items.append({
                         "nama_blok": f_blok.strip(),
                         "jenis_tanaman": f_tanaman.strip(),
@@ -664,20 +691,24 @@ elif st.session_state.halaman_aktif == "tebu":
             f_drain = c2.selectbox("Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
             f_irig = c1.selectbox("Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
             f_coord = c2.text_input("Koordinat Pusat", value=st.session_state.get("coord_txt_tebu", "-4.876500, 105.234500"))
-            f_poly_txt = st.text_area("Titik Keliling (1 baris = lat, lon)", value=st.session_state.get("poly_txt_tebu", ""), height=95)
+            f_poly_txt = st.text_area(
+                f"Titik Keliling (minimal {MIN_TITIK_KELILING} baris; bentuk L isi 4–8+ titik berurutan)",
+                value=st.session_state.get("poly_txt_tebu", ""),
+                placeholder="-4.8758, 105.2338\n-4.8758, 105.2354\n-4.8772, 105.2353\n-4.8771, 105.2337",
+                height=105,
+            )
             f_catatan = st.text_area("Catatan Lapangan")
 
             if st.form_submit_button("Simpan Blok Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
+                ok_val, hasil_val = validasi_poligon_dan_pusat(parsed_c, parsed_p)
                 if not f_blok.strip() or not f_petani.strip():
                     st.warning("Nama Blok dan Nama Petani wajib diisi.")
-                elif parsed_p is None:
-                    st.error("Format titik keliling tidak valid.")
-                elif parsed_c is None and len(parsed_p) < 3:
-                    st.error("Isi Koordinat Pusat yang valid atau minimal 3 titik keliling.")
+                elif not ok_val:
+                    st.error(hasil_val)
                 else:
-                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
+                    lat, lon = hasil_val
                     items.append({
                         "nama_blok": f_blok.strip(),
                         "petani": f_petani.strip(),
