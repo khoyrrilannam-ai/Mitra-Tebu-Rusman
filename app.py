@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import html
 import io
 import json
 import math
@@ -235,6 +236,99 @@ def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: s
     return parse_nominal(teks_input, default=default_val)
 
 
+def _badge_kategori(kategori: str) -> str:
+    k = (kategori or "").lower()
+    if "pohon" in k or "perkebunan" in k:
+        cls = "badge-pohon"
+    elif "hortikultura" in k or "sayur" in k:
+        cls = "badge-sayur"
+    elif "pangan" in k:
+        cls = "badge-pangan"
+    else:
+        cls = "badge-rawat"
+    return f"<span class='badge-kat {cls}'>{html.escape(kategori or '-')}</span>"
+
+
+def _badge_status_tebu(status: str) -> str:
+    s = (status or "").lower()
+    if "pc" in s:
+        cls = "badge-sayur"
+    elif "rc" in s:
+        cls = "badge-rc"
+    elif "siap panen" in s:
+        cls = "badge-pohon"
+    else:
+        cls = "badge-rawat"
+    return f"<span class='badge-kat {cls}'>{html.escape(status or '-')}</span>"
+
+
+def render_tabel_non_tebu_cantik(items):
+    rows_html = []
+    for i, x in enumerate(items, start=1):
+        maps_url = html.escape(url_google_maps(x["lat"], x["lon"]))
+        catatan = x.get("catatan") or "-"
+        catatan_html = "<span style='color:#8FA195;'>—</span>" if catatan == "-" else html.escape(catatan)
+        rows_html.append(
+            "<tr>"
+            f"<td style='color:#6B7F72;font-weight:700;'>{i}</td>"
+            f"<td><strong>{html.escape(x['nama_blok'])}</strong></td>"
+            f"<td>{html.escape(x['jenis_tanaman'])}</td>"
+            f"<td>{_badge_kategori(x.get('kategori', ''))}</td>"
+            f"<td>{html.escape(x.get('lokasi', '-'))}</td>"
+            f"<td><span class='pill-luas'>{float(x['luas_ha']):.2f} Ha</span></td>"
+            f"<td>💧 {html.escape(x.get('sistem_air', '-'))}</td>"
+            f"<td><a class='btn-maps-pill' href='{maps_url}' target='_blank'>📍 Buka Maps</a></td>"
+            f"<td>{catatan_html}</td>"
+            "</tr>"
+        )
+    table_html = (
+        "<div class='lahan-table-wrap'><table class='lahan-table'>"
+        "<thead><tr>"
+        "<th>#</th><th>Nama Petak</th><th>Jenis Tanaman</th><th>Kategori</th>"
+        "<th>Lokasi</th><th>Luas</th><th>Sistem Air</th><th>Google Maps</th><th>Catatan</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
+
+
+def render_tabel_tebu_cantik(items):
+    rows_html = []
+    for i, x in enumerate(items, start=1):
+        hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
+        maps_url = html.escape(url_google_maps(x["lat"], x["lon"]))
+        catatan = x.get("catatan") or "-"
+        catatan_html = "<span style='color:#8FA195;'>—</span>" if catatan == "-" else html.escape(catatan)
+        rows_html.append(
+            "<tr>"
+            f"<td style='color:#6B7F72;font-weight:700;'>{i}</td>"
+            f"<td><strong>{html.escape(x['nama_blok'])}</strong></td>"
+            f"<td>{html.escape(x.get('petani', '-'))}</td>"
+            f"<td>{html.escape(x.get('varietas', '-'))}</td>"
+            f"<td>{html.escape(x.get('tipe', '-'))}</td>"
+            f"<td>{html.escape(str(x.get('tanggal_tanam', '-')))}</td>"
+            f"<td><span class='pill-umur'>{bln:.1f} bln ({hari} hr)</span></td>"
+            f"<td>{html.escape(est_panen)}</td>"
+            f"<td><span class='pill-luas'>{float(x['luas_ha']):.2f} Ha</span></td>"
+            f"<td>{_badge_status_tebu(x.get('status_lahan', ''))}</td>"
+            f"<td><a class='btn-maps-pill' href='{maps_url}' target='_blank'>📍 Buka Maps</a></td>"
+            f"<td>{catatan_html}</td>"
+            "</tr>"
+        )
+    table_html = (
+        "<div class='lahan-table-wrap'><table class='lahan-table'>"
+        "<thead><tr>"
+        "<th>#</th><th>Nama Blok</th><th>Petani</th><th>Varietas</th><th>Tipe</th>"
+        "<th>Tgl Tanam</th><th>Umur</th><th>Est. Panen</th><th>Luas</th>"
+        "<th>Status</th><th>Google Maps</th><th>Catatan</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
+
+
 def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, popup_builder=None):
     fokus_key = f"fokus_peta_{key_suffix}"
     opsi_fokus = ["Semua Blok (Auto-Fit)"] + [x["nama_blok"] for x in items]
@@ -392,7 +486,7 @@ def render_kelola_lahan(items, state_key: str, mode: str):
     if not items:
         return
     names = [x["nama_blok"] for x in items]
-    with st.expander("✏️ Perbarui / 🗑️ Hapus Lahan Tersimpan"):
+    with st.expander("✏️ Perbarui / 🗑️ Hapus Lahan Tersimpan", expanded=False):
         pilih = st.selectbox("Pilih Lahan", names, key=f"pilih_kelola_{mode}")
         idx = names.index(pilih)
         data = items[idx]
@@ -470,7 +564,7 @@ def render_kelola_lahan(items, state_key: str, mode: str):
 
 
 def render_panel_drive_dan_reset(key_prefix: str):
-    with st.expander("☁️ Backup / Sync Google Drive & ⚠️ Reset Data"):
+    with st.expander("☁️ Backup / Sync Google Drive & ⚠️ Reset Data", expanded=False):
         payload_json = json.dumps(
             {
                 "updated_at": datetime.now().isoformat(),
@@ -600,10 +694,6 @@ st.markdown(
             font-size: 1.08rem; font-weight: 800; color: #163321;
             padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1.5px solid #ECF3EA;
         }}
-        .sub-title-bar {{
-            font-size: 0.94rem; font-weight: 700; color: #1E472D;
-            margin-top: 6px; margin-bottom: 6px;
-        }}
         .kpi-row {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }}
         @media (max-width: 900px) {{ .kpi-row {{ grid-template-columns: 1fr; }} }}
         .kpi-box {{ border-radius: 16px; padding: 15px 12px; text-align: center; }}
@@ -622,10 +712,102 @@ st.markdown(
             font-size: 0.72rem; line-height: 1.45; padding: 12px; border-radius: 12px;
             white-space: pre-wrap; margin-bottom: 8px;
         }}
-        .stButton > button[kind="primary"] {{
+        .stButton > button[kind="primary"],
+        div[data-testid="stFormSubmitButton"] > button[kind="primary"] {{
             background: linear-gradient(135deg, #2A7933 0%, #3E9A44 100%) !important;
-            color: #FFFFFF !important; border: none !important; border-radius: 12px !important; font-weight: 700 !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 12px !important;
+            font-weight: 700 !important;
         }}
+
+        /* CSS Tabel Lahan Cantik */
+        .lahan-table-wrap {{
+            width: 100%;
+            overflow-x: auto;
+            border: 1px solid #DCE7DA;
+            border-radius: 16px;
+            background: #FFFFFF;
+            margin-top: 10px;
+            margin-bottom: 12px;
+            box-shadow: 0 6px 18px rgba(21, 56, 34, 0.05);
+        }}
+        .lahan-table {{
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.87rem;
+            min-width: 780px;
+        }}
+        .lahan-table thead th {{
+            background: linear-gradient(180deg, #E8F3E6 0%, #DCEBD9 100%);
+            color: #163A24;
+            font-weight: 800;
+            padding: 11px 14px;
+            text-align: left;
+            border-bottom: 1.5px solid #C9DEC5;
+            white-space: nowrap;
+        }}
+        .lahan-table tbody tr {{ transition: background 0.15s ease; }}
+        .lahan-table tbody tr:nth-child(even) {{ background: #F9FCF8; }}
+        .lahan-table tbody tr:hover {{ background: #EDF6EA; }}
+        .lahan-table tbody td {{
+            padding: 10px 14px;
+            border-bottom: 1px solid #ECF3EA;
+            color: #1E3225;
+            vertical-align: middle;
+        }}
+        .lahan-table tbody tr:last-child td {{ border-bottom: none; }}
+        .badge-kat {{
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.77rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        .badge-pohon {{ background: #FFF3E0; color: #C65102; border: 1px solid #FFD699; }}
+        .badge-sayur {{ background: #E8F5E9; color: #1E6B34; border: 1px solid #B7E1C1; }}
+        .badge-pangan {{ background: #F1F8E9; color: #4B6E1D; border: 1px solid #D1E7B5; }}
+        .badge-rc {{ background: #E3F2FD; color: #1565C0; border: 1px solid #BBDEFB; }}
+        .badge-rawat {{ background: #FDECEA; color: #B71C1C; border: 1px solid #F5C2C0; }}
+        .pill-luas {{
+            display: inline-block;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            font-size: 0.82rem;
+            background: #EAF4E8;
+            color: #1B5E20;
+            padding: 3px 9px;
+            border-radius: 8px;
+            white-space: nowrap;
+        }}
+        .pill-umur {{
+            display: inline-block;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            font-size: 0.79rem;
+            background: #F1F5F9;
+            color: #334155;
+            padding: 3px 8px;
+            border-radius: 8px;
+            white-space: nowrap;
+        }}
+        .btn-maps-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 11px;
+            border-radius: 999px;
+            background: #1B6B3A;
+            color: #FFFFFF !important;
+            text-decoration: none !important;
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }}
+        .btn-maps-pill:hover {{ background: #124C28; }}
     </style>
     """,
     unsafe_allow_html=True,
@@ -703,79 +885,57 @@ if st.session_state.halaman_aktif == "non_tebu":
                 )
 
             render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=430, popup_builder=popup_non_tebu)
-
-            df_nt = pd.DataFrame(
-                [
-                    {
-                        "Nama Petak": x["nama_blok"],
-                        "Jenis Tanaman": x["jenis_tanaman"],
-                        "Kategori": x["kategori"],
-                        "Lokasi": x["lokasi"],
-                        "Luas (Ha)": x["luas_ha"],
-                        "Sistem Air": x["sistem_air"],
-                        "Google Maps": url_google_maps(x["lat"], x["lon"]),
-                        "Catatan": x["catatan"],
-                    }
-                    for x in items
-                ]
-            )
-            st.dataframe(
-                df_nt,
-                use_container_width=True,
-                hide_index=True,
-                column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
-            )
+            render_tabel_non_tebu_cantik(items)
             render_kelola_lahan(items, "lahan_non_tebu", "non_tebu")
         else:
-            st.info("Belum ada data lahan pribadi non tebu. Tambahkan petak baru di form di bawah.")
+            st.info("Belum ada data lahan pribadi non tebu. Klik '➕ Tambah Lahan Pribadi Non Tebu' di bawah untuk menambahkan.")
 
         render_panel_drive_dan_reset("non_tebu")
 
-        st.divider()
-        st.markdown('<div class="sub-title-bar">➕ Tambah Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
-        with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta"):
-            render_picker_poligon("nt", (-5.4500, 105.2700), items)
+        with st.expander("➕ Tambah Lahan Pribadi Non Tebu", expanded=False):
+            with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta", expanded=False):
+                render_picker_poligon("nt", (-5.4500, 105.2700), items)
 
-        with st.form("form_non_tebu", clear_on_submit=True):
-            c1, c2 = st.columns(2)
-            f_blok = c1.text_input("Nama Petak / Lahan", placeholder="Contoh: Kebun Samping Rumah")
-            f_tanaman = c2.text_input("Jenis Tanaman", placeholder="Contoh: Pakcoy, Tomat, Kelapa")
-            f_kategori = c1.selectbox("Kategori", list(WARNA_STATUS_NON_TEBU.keys()))
-            f_lokasi = c2.text_input("Lokasi / Desa", value="Lampung")
-            f_luas = c1.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
-            f_air = c2.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
-            f_coord = c1.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
-            f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=80)
-            f_catatan = st.text_area("Catatan Kondisi Lahan")
+            with st.form("form_non_tebu", clear_on_submit=True):
+                c1, c2 = st.columns(2)
+                f_blok = c1.text_input("Nama Petak / Lahan", placeholder="Contoh: Kebun Samping Rumah")
+                f_tanaman = c2.text_input("Jenis Tanaman", placeholder="Contoh: Pakcoy, Tomat, Kelapa")
+                f_kategori = c1.selectbox("Kategori", list(WARNA_STATUS_NON_TEBU.keys()))
+                f_lokasi = c2.text_input("Lokasi / Desa", value="Lampung")
+                f_luas = c1.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
+                f_air = c2.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
+                f_coord = c1.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
+                f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=80)
+                f_catatan = st.text_area("Catatan Kondisi Lahan")
 
-            if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", use_container_width=True):
-                parsed_c = parse_koordinat_petak(f_coord)
-                parsed_p = parse_poligon_keliling(f_poly_txt)
-                if not f_blok.strip() or not f_tanaman.strip():
-                    st.warning("Nama Petak dan Jenis Tanaman wajib diisi.")
-                elif parsed_p is None:
-                    st.error("Format titik keliling tidak valid.")
-                elif parsed_c is None and len(parsed_p) < 3:
-                    st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
-                else:
-                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
-                    items.append({
-                        "nama_blok": f_blok.strip(),
-                        "jenis_tanaman": f_tanaman.strip(),
-                        "kategori": f_kategori,
-                        "lokasi": f_lokasi.strip() or "-",
-                        "luas_ha": f_luas,
-                        "sistem_air": f_air,
-                        "lat": lat,
-                        "lon": lon,
-                        "poligon": parsed_p,
-                        "catatan": f_catatan.strip() or "-",
-                    })
-                    for k in ("coord_txt_nt", "poly_txt_nt", "luas_draft_nt", "draft_poly_nt"):
-                        st.session_state.pop(k, None)
-                    ok = simpan_data_persisten(st.session_state.lahan_tebu, items)
-                    st.success(f"Tersimpan{'' if ok else ' (memori sesi)'}: {f_blok}")
-                    st.rerun()
+                if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", use_container_width=True):
+                    parsed_c = parse_koordinat_petak(f_coord)
+                    parsed_p = parse_poligon_keliling(f_poly_txt)
+                    if not f_blok.strip() or not f_tanaman.strip():
+                        st.warning("Nama Petak dan Jenis Tanaman wajib diisi.")
+                    elif parsed_p is None:
+                        st.error("Format titik keliling tidak valid.")
+                    elif parsed_c is None and len(parsed_p) < 3:
+                        st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
+                    else:
+                        lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
+                        items.append({
+                            "nama_blok": f_blok.strip(),
+                            "jenis_tanaman": f_tanaman.strip(),
+                            "kategori": f_kategori,
+                            "lokasi": f_lokasi.strip() or "-",
+                            "luas_ha": f_luas,
+                            "sistem_air": f_air,
+                            "lat": lat,
+                            "lon": lon,
+                            "poligon": parsed_p,
+                            "catatan": f_catatan.strip() or "-",
+                        })
+                        for k in ("coord_txt_nt", "poly_txt_nt", "luas_draft_nt", "draft_poly_nt"):
+                            st.session_state.pop(k, None)
+                        ok = simpan_data_persisten(st.session_state.lahan_tebu, items)
+                        st.success(f"Tersimpan{'' if ok else ' (memori sesi)'}: {f_blok}")
+                        st.rerun()
 
 
 # ==============================================================================
@@ -814,29 +974,7 @@ elif st.session_state.halaman_aktif == "tebu":
 
             render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=450, popup_builder=popup_tebu)
             st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama (petakan otomatis dari luas jika belum ada poligon)")
-
-            rows_t = []
-            for x in items:
-                hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
-                rows_t.append({
-                    "Nama Blok": x["nama_blok"],
-                    "Petani": x["petani"],
-                    "Varietas": x["varietas"],
-                    "Tipe": x["tipe"],
-                    "Tgl Tanam": x.get("tanggal_tanam", "-"),
-                    "Umur": f"{bln:.1f} bln ({hari} hr)",
-                    "Est. Panen": est_panen,
-                    "Luas (Ha)": x["luas_ha"],
-                    "Status": x["status_lahan"],
-                    "Google Maps": url_google_maps(x["lat"], x["lon"]),
-                    "Catatan": x["catatan"],
-                })
-            st.dataframe(
-                pd.DataFrame(rows_t),
-                use_container_width=True,
-                hide_index=True,
-                column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
-            )
+            render_tabel_tebu_cantik(items)
 
             pilih_map = st.selectbox("Buka Cepat Lokasi Blok di Google Maps", [x["nama_blok"] for x in items], key="gmaps_quick_tebu")
             target_m = next((x for x in items if x["nama_blok"] == pilih_map), None)
@@ -845,65 +983,64 @@ elif st.session_state.halaman_aktif == "tebu":
 
             render_kelola_lahan(items, "lahan_tebu", "tebu")
         else:
-            st.info("Belum ada data blok tebu. Tambahkan blok baru di form di bawah.")
+            st.info("Belum ada data blok tebu. Klik '➕ Tambah Blok Tebu Baru' di bawah untuk menambahkan.")
 
         render_panel_drive_dan_reset("tebu")
 
-        st.divider()
-        st.markdown('<div class="sub-title-bar">➕ Tambah Blok Tebu Baru</div>', unsafe_allow_html=True)
-        with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta"):
-            render_picker_poligon("tebu", (-4.8765, 105.2345), items)
+        with st.expander("➕ Tambah Blok Tebu Baru", expanded=False):
+            with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta", expanded=False):
+                render_picker_poligon("tebu", (-4.8765, 105.2345), items)
 
-        with st.form("form_tebu", clear_on_submit=True):
-            c1, c2 = st.columns(2)
-            f_blok = c1.text_input("Nama Blok / Lokasi", placeholder="Contoh: Blok C1 - Terbanggi")
-            f_petani = c2.text_input("Nama Petani", placeholder="Contoh: Bapak Budi")
-            f_var = c1.text_input("Varietas", value="RGM 1010")
-            f_tipe = c2.selectbox("Tipe Tanam (Kalkulator)", ["PC (Plant Cane)", "RC (Ratoon Cane)"])
-            f_tgl = c1.date_input("Tanggal Tanam / Kepras", value=date.today())
-            f_target_bln = c2.number_input("Target Umur Panen (Bulan)", min_value=6, max_value=18, value=11, step=1)
-            f_status = c1.selectbox("Status Peta", list(WARNA_STATUS_TEBU.keys()))
-            f_luas = c2.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_tebu", 1.0)), step=0.05)
-            f_ph = c1.number_input("pH Tanah", min_value=3.0, max_value=9.0, value=6.0, step=0.1)
-            f_drain = c2.selectbox("Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
-            f_irig = c1.selectbox("Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
-            f_coord = c2.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_tebu", "-4.876500, 105.234500"))
-            f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_tebu", ""), height=80)
-            f_catatan = st.text_area("Catatan Lapangan")
+            with st.form("form_tebu", clear_on_submit=True):
+                c1, c2 = st.columns(2)
+                f_blok = c1.text_input("Nama Blok / Lokasi", placeholder="Contoh: Blok C1 - Terbanggi")
+                f_petani = c2.text_input("Nama Petani", placeholder="Contoh: Bapak Budi")
+                f_var = c1.text_input("Varietas", value="RGM 1010")
+                f_tipe = c2.selectbox("Tipe Tanam (Kalkulator)", ["PC (Plant Cane)", "RC (Ratoon Cane)"])
+                f_tgl = c1.date_input("Tanggal Tanam / Kepras", value=date.today())
+                f_target_bln = c2.number_input("Target Umur Panen (Bulan)", min_value=6, max_value=18, value=11, step=1)
+                f_status = c1.selectbox("Status Peta", list(WARNA_STATUS_TEBU.keys()))
+                f_luas = c2.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_tebu", 1.0)), step=0.05)
+                f_ph = c1.number_input("pH Tanah", min_value=3.0, max_value=9.0, value=6.0, step=0.1)
+                f_drain = c2.selectbox("Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
+                f_irig = c1.selectbox("Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
+                f_coord = c2.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_tebu", "-4.876500, 105.234500"))
+                f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_tebu", ""), height=80)
+                f_catatan = st.text_area("Catatan Lapangan")
 
-            if st.form_submit_button("Simpan Blok Tebu", type="primary", use_container_width=True):
-                parsed_c = parse_koordinat_petak(f_coord)
-                parsed_p = parse_poligon_keliling(f_poly_txt)
-                if not f_blok.strip() or not f_petani.strip():
-                    st.warning("Nama Blok dan Nama Petani wajib diisi.")
-                elif parsed_p is None:
-                    st.error("Format titik keliling tidak valid.")
-                elif parsed_c is None and len(parsed_p) < 3:
-                    st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
-                else:
-                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
-                    items.append({
-                        "nama_blok": f_blok.strip(),
-                        "petani": f_petani.strip(),
-                        "varietas": f_var.strip() or "RGM 1010",
-                        "tipe": f_tipe,
-                        "status_lahan": f_status,
-                        "tanggal_tanam": f_tgl.isoformat(),
-                        "target_panen_bulan": int(f_target_bln),
-                        "luas_ha": f_luas,
-                        "ph_tanah": f_ph,
-                        "drainase": f_drain,
-                        "irigasi": f_irig,
-                        "lat": lat,
-                        "lon": lon,
-                        "poligon": parsed_p,
-                        "catatan": f_catatan.strip() or "-",
-                    })
-                    for k in ("coord_txt_tebu", "poly_txt_tebu", "luas_draft_tebu", "draft_poly_tebu"):
-                        st.session_state.pop(k, None)
-                    ok = simpan_data_persisten(items, st.session_state.lahan_non_tebu)
-                    st.success(f"Tersimpan{'' if ok else ' (memori sesi)'}: {f_blok}")
-                    st.rerun()
+                if st.form_submit_button("Simpan Blok Tebu", type="primary", use_container_width=True):
+                    parsed_c = parse_koordinat_petak(f_coord)
+                    parsed_p = parse_poligon_keliling(f_poly_txt)
+                    if not f_blok.strip() or not f_petani.strip():
+                        st.warning("Nama Blok dan Nama Petani wajib diisi.")
+                    elif parsed_p is None:
+                        st.error("Format titik keliling tidak valid.")
+                    elif parsed_c is None and len(parsed_p) < 3:
+                        st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
+                    else:
+                        lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
+                        items.append({
+                            "nama_blok": f_blok.strip(),
+                            "petani": f_petani.strip(),
+                            "varietas": f_var.strip() or "RGM 1010",
+                            "tipe": f_tipe,
+                            "status_lahan": f_status,
+                            "tanggal_tanam": f_tgl.isoformat(),
+                            "target_panen_bulan": int(f_target_bln),
+                            "luas_ha": f_luas,
+                            "ph_tanah": f_ph,
+                            "drainase": f_drain,
+                            "irigasi": f_irig,
+                            "lat": lat,
+                            "lon": lon,
+                            "poligon": parsed_p,
+                            "catatan": f_catatan.strip() or "-",
+                        })
+                        for k in ("coord_txt_tebu", "poly_txt_tebu", "luas_draft_tebu", "draft_poly_tebu"):
+                            st.session_state.pop(k, None)
+                        ok = simpan_data_persisten(items, st.session_state.lahan_non_tebu)
+                        st.success(f"Tersimpan{'' if ok else ' (memori sesi)'}: {f_blok}")
+                        st.rerun()
 
 
 # ==============================================================================
