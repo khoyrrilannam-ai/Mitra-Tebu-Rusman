@@ -913,7 +913,7 @@ st.markdown(
             border-radius: 22px;
             padding: 32px 34px;
             color: #FFFFFF;
-            margin-bottom: 18px;
+            margin-bottom: 14px;
             box-shadow: 0 14px 30px rgba(18, 72, 41, 0.22);
             border: 1px solid rgba(255, 255, 255, 0.22);
         }}
@@ -956,6 +956,54 @@ st.markdown(
         }}
         .w-stat-lbl {{ font-size: 0.78rem; color: #CBEAD3; font-weight: 600; }}
         .w-stat-val {{ font-size: 1.28rem; font-weight: 800; color: #FDE047; margin-top: 2px; }}
+
+        .marquee-wrap {{
+            overflow: hidden;
+            white-space: nowrap;
+            background: linear-gradient(90deg, #134A26 0%, #1F6E3C 50%, #134A26 100%);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 999px;
+            padding: 9px 0;
+            margin-bottom: 16px;
+            box-shadow: 0 6px 16px rgba(19, 78, 41, 0.16);
+        }}
+        .marquee-track {{
+            display: inline-block;
+            padding-left: 100%;
+            animation: marquee-scroll 18s linear infinite;
+            color: #FDE047;
+            font-weight: 800;
+            font-size: 0.9rem;
+            letter-spacing: 0.3px;
+        }}
+        .marquee-wrap:hover .marquee-track {{ animation-play-state: paused; }}
+        @keyframes marquee-scroll {{
+            0%   {{ transform: translateX(0%); }}
+            100% {{ transform: translateX(-100%); }}
+        }}
+
+        .highlight-grid {{
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 6px;
+        }}
+        @media (max-width: 960px) {{ .highlight-grid {{ grid-template-columns: repeat(2, 1fr); }} }}
+        @media (max-width: 560px) {{ .highlight-grid {{ grid-template-columns: 1fr; }} }}
+        .hl-card {{
+            background: #F6FBF4;
+            border: 1px solid #D7E7D4;
+            border-radius: 16px;
+            padding: 15px 16px;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }}
+        .hl-card:hover {{
+            transform: translateY(-2px);
+            box-shadow: 0 8px 18px rgba(22, 66, 36, 0.08);
+        }}
+        .hl-icon {{ font-size: 1.35rem; margin-bottom: 6px; }}
+        .hl-title {{ font-size: 0.95rem; font-weight: 800; color: #163321; margin-bottom: 4px; }}
+        .hl-desc {{ font-size: 0.82rem; color: #4A5F52; line-height: 1.4; margin: 0; }}
 
         .menu-card {{
             border-radius: 18px;
@@ -1188,6 +1236,11 @@ if st.session_state.halaman_aktif == "beranda":
                 </div>
             </div>
         </div>
+        <div class="marquee-wrap" title="Arahkan kursor untuk menjeda">
+            <div class="marquee-track">
+                🌾 Aplikasi dibuat oleh : Khoyrril Annam Rusmana &nbsp;&nbsp;•&nbsp;&nbsp; Mitra Mandiri Rusman &nbsp;&nbsp;•&nbsp;&nbsp; Aplikasi dibuat oleh : Khoyrril Annam Rusmana
+            </div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -1237,6 +1290,37 @@ if st.session_state.halaman_aktif == "beranda":
         if st.button("Masuk ke Kalkulator Tebu →", type="primary", use_container_width=True, key="go_kalkulator"):
             st.session_state.halaman_aktif = "kalkulator"
             st.rerun()
+
+    st.markdown("<div style='height:14px'></div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown('<div class="card-title-bar">✨ Yang Bikin Aplikasi Ini Menarik</div>', unsafe_allow_html=True)
+        st.markdown(
+            """
+            <div class="highlight-grid">
+                <div class="hl-card">
+                    <div class="hl-icon">🛰️</div>
+                    <div class="hl-title">Poligon Satelit &amp; Auto-Fit</div>
+                    <div class="hl-desc">Batas blok tampil otomatis di peta satelit Esri, bisa klik titik keliling, dan langsung buka Google Maps.</div>
+                </div>
+                <div class="hl-card">
+                    <div class="hl-icon">🚦</div>
+                    <div class="hl-title">Radar Panen H-30</div>
+                    <div class="hl-desc">Blok tebu otomatis diurutkan dari yang tercepat panen dan berubah warna saat mendekati masa tebang.</div>
+                </div>
+                <div class="hl-card">
+                    <div class="hl-icon">📋</div>
+                    <div class="hl-title">Checklist Agronomi Tebu</div>
+                    <div class="hl-desc">Pantau bajak, tanam/kepras, gulma, pupuk, hama, sampai evaluasi panen per blok tebu.</div>
+                </div>
+                <div class="hl-card">
+                    <div class="hl-icon">🧾</div>
+                    <div class="hl-title">Slip Bagi Hasil &amp; Sync Drive</div>
+                    <div class="hl-desc">Tarik data blok langsung ke kalkulator, salin slip cepat, ekspor PDF, dan backup ke Google Drive.</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     if st.session_state.lahan_tebu:
         st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
