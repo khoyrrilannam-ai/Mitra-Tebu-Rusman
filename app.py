@@ -65,7 +65,6 @@ HEX_STATUS_NON_TEBU = {
 DEFAULT_LAHAN_TEBU = []
 DEFAULT_LAHAN_NON_TEBU = []
 
-# Template offset hari relatif terhadap tanggal_tanam (bisa negatif = sebelum tanam, positif = HST/HSK)
 TEMPLATE_JADWAL_TEBU = [
     ("Bajak & Olah Tanah", -21),
     ("Tanam / Kepras", 0),
@@ -176,10 +175,6 @@ def ringkasan_jadwal_berikutnya(item: dict, mode: str = "tebu"):
 
 
 def status_efektif_tebu(item: dict):
-    """
-    Menghitung status efektif, sisa hari menuju panen, tanggal estimasi panen,
-    serta skor urutan panen (lebih kecil = lebih duluan panen).
-    """
     status_awal = item.get("status_lahan") or "PC (Plant Cane)"
     tgl_str = str(item.get("tanggal_tanam") or date.today().isoformat())
     target_bln = int(item.get("target_panen_bulan", 11))
@@ -866,8 +861,9 @@ if "riwayat" not in st.session_state:
     st.session_state.riwayat = []
 if "tampil_semua_pos" not in st.session_state:
     st.session_state.tampil_semua_pos = True
+# Default ke tab penyambutan ("beranda") agar halaman depan tidak langsung buka peta/form
 if "halaman_aktif" not in st.session_state:
-    st.session_state.halaman_aktif = "non_tebu"
+    st.session_state.halaman_aktif = "beranda"
 if "sub_kalkulator" not in st.session_state:
     st.session_state.sub_kalkulator = "input"
 if "lahan_tebu" not in st.session_state or "lahan_non_tebu" not in st.session_state:
@@ -927,6 +923,80 @@ st.markdown(
             border-radius: 14px; padding: 11px 20px;
             font-size: 0.92rem; font-weight: 800; color: #F7CE46;
         }}
+
+        /* Kartu Penyambutan Kreatif */
+        .welcome-banner {{
+            background:
+                radial-gradient(circle at 90% 15%, rgba(247, 206, 70, 0.26), transparent 42%),
+                linear-gradient(135deg, #124829 0%, #1E6B3A 58%, #2E8B4B 100%);
+            border-radius: 22px;
+            padding: 32px 34px;
+            color: #FFFFFF;
+            margin-bottom: 18px;
+            box-shadow: 0 14px 30px rgba(18, 72, 41, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+        }}
+        .welcome-chip {{
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            color: #FDE68A;
+            padding: 5px 13px;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }}
+        .welcome-title {{
+            font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+            font-weight: 800;
+            margin: 0 0 8px 0;
+            line-height: 1.2;
+        }}
+        .welcome-desc {{
+            margin: 0 0 18px 0;
+            color: #E7F6EB;
+            font-size: 0.98rem;
+            max-width: 760px;
+        }}
+        .welcome-stats {{
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+        }}
+        @media (max-width: 820px) {{ .welcome-stats {{ grid-template-columns: 1fr; }} }}
+        .w-stat {{
+            background: rgba(10, 38, 22, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 14px;
+            padding: 12px 16px;
+        }}
+        .w-stat-lbl {{ font-size: 0.78rem; color: #CBEAD3; font-weight: 600; }}
+        .w-stat-val {{ font-size: 1.28rem; font-weight: 800; color: #FDE047; margin-top: 2px; }}
+
+        .menu-card {{
+            border-radius: 18px;
+            padding: 20px 22px;
+            border: 1px solid #DCE7DA;
+            background: linear-gradient(180deg, #FFFFFF 0%, #F7FBF6 100%);
+            margin-bottom: 10px;
+            min-height: 148px;
+        }}
+        .menu-card-badge {{
+            display: inline-block;
+            font-size: 0.75rem;
+            font-weight: 800;
+            padding: 4px 10px;
+            border-radius: 999px;
+            margin-bottom: 10px;
+            background: #E8F4E6;
+            color: #1B5E20;
+        }}
+        .menu-card-title {{ font-size: 1.15rem; font-weight: 800; color: #163321; margin: 0 0 6px 0; }}
+        .menu-card-text {{ font-size: 0.88rem; color: #4A5F52; margin: 0; line-height: 1.45; }}
+
         div[data-testid="stVerticalBlockBorderWrapper"] {{
             background: #FFFFFF !important;
             border-radius: 18px !important;
@@ -1069,15 +1139,15 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ================= HOME HEADER & BAR PILIHAN UTAMA =================
+# ================= HEADER & BAR NAVIGASI (BERANDA + 3 MENU UTAMA) =================
 st.markdown(
     f"""
     <div class="tebu-hero">
         <div class="tebu-hero-left">
             <div class="tebu-hero-icon">🌾</div>
             <div>
-                <h1 class="tebu-hero-title">Selamat datang di Aplikasi Mitra Tebu Rusman</h1>
-                <p class="tebu-hero-sub">Kelola lahan pribadi non tebu, peta &amp; kondisi lahan tebu, serta kalkulator bagi hasil</p>
+                <h1 class="tebu-hero-title">Mitra Tebu Rusman</h1>
+                <p class="tebu-hero-sub">Sistem pemetaan lahan, jadwal agronomi, &amp; kalkulator kemitraan tebu</p>
             </div>
         </div>
         <div class="tebu-slogan">🌿 Mitra Mandiri Rusman</div>
@@ -1086,37 +1156,124 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-bar1, bar2, bar3 = st.columns(3)
-with bar1:
-    if st.button(
-        "🌱 Lahan Pribadi Non Tebu",
-        use_container_width=True,
-        type="primary" if st.session_state.halaman_aktif == "non_tebu" else "secondary",
-    ):
+nav0, nav1, nav2, nav3 = st.columns(4)
+with nav0:
+    if st.button("🏠 Beranda", use_container_width=True, type="primary" if st.session_state.halaman_aktif == "beranda" else "secondary"):
+        st.session_state.halaman_aktif = "beranda"
+        st.rerun()
+with nav1:
+    if st.button("🌱 Lahan Pribadi Non Tebu", use_container_width=True, type="primary" if st.session_state.halaman_aktif == "non_tebu" else "secondary"):
         st.session_state.halaman_aktif = "non_tebu"
         st.rerun()
-with bar2:
-    if st.button(
-        "🗺️ Lahan Tebu",
-        use_container_width=True,
-        type="primary" if st.session_state.halaman_aktif == "tebu" else "secondary",
-    ):
+with nav2:
+    if st.button("🗺️ Lahan Tebu", use_container_width=True, type="primary" if st.session_state.halaman_aktif == "tebu" else "secondary"):
         st.session_state.halaman_aktif = "tebu"
         st.rerun()
-with bar3:
-    if st.button(
-        "🧮 Kalkulator Tebu",
-        use_container_width=True,
-        type="primary" if st.session_state.halaman_aktif == "kalkulator" else "secondary",
-    ):
+with nav3:
+    if st.button("🧮 Kalkulator Tebu", use_container_width=True, type="primary" if st.session_state.halaman_aktif == "kalkulator" else "secondary"):
         st.session_state.halaman_aktif = "kalkulator"
         st.rerun()
 
 
 # ==============================================================================
+# 0. TAB PENYAMBUTAN / BERANDA KREATIF
+# ==============================================================================
+if st.session_state.halaman_aktif == "beranda":
+    total_non_ha = sum(float(x.get("luas_ha", 0)) for x in st.session_state.lahan_non_tebu)
+    total_tebu_ha = sum(float(x.get("luas_ha", 0)) for x in st.session_state.lahan_tebu)
+    drive_aktif = bool(ambil_drive_sync_url())
+
+    st.markdown(
+        f"""
+        <div class="welcome-banner">
+            <div class="welcome-chip">✨ {"Google Drive Sync Aktif" if drive_aktif else "Mode Lokal / Siap Sync Drive"} · {date.today().strftime("%d %B %Y")}</div>
+            <h2 class="welcome-title">Selamat Datang di Ruang Kerja Mitra Tebu Rusman</h2>
+            <p class="welcome-desc">
+                Pantau batas petak satelit, urutan panen otomatis, jadwal bajak–pupuk–gulma–hama,
+                hingga slip bagi hasil kemitraan dalam satu tempat. Pilih salah satu menu utama di bawah untuk mulai.
+            </p>
+            <div class="welcome-stats">
+                <div class="w-stat">
+                    <div class="w-stat-lbl">Lahan Pribadi Non Tebu</div>
+                    <div class="w-stat-val">{len(st.session_state.lahan_non_tebu)} Petak · {total_non_ha:.2f} Ha</div>
+                </div>
+                <div class="w-stat">
+                    <div class="w-stat-lbl">Blok Kemitraan Tebu</div>
+                    <div class="w-stat-val">{len(st.session_state.lahan_tebu)} Blok · {total_tebu_ha:.2f} Ha</div>
+                </div>
+                <div class="w-stat">
+                    <div class="w-stat-lbl">Riwayat Slip Sesi Ini</div>
+                    <div class="w-stat-val">{len(st.session_state.riwayat)} Perhitungan</div>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    k1, k2, k3 = st.columns(3, gap="medium")
+    with k1:
+        st.markdown(
+            """
+            <div class="menu-card">
+                <div class="menu-card-badge">MENU 01 · PETAK PRIBADI</div>
+                <h3 class="menu-card-title">🌱 Lahan Pribadi Non Tebu</h3>
+                <p class="menu-card-text">Kelola kebun kelapa, hortikultura, dan tanaman pangan dengan peta satelit, badge kategori, dan jadwal tanam.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Masuk ke Lahan Non Tebu →", type="primary", use_container_width=True, key="go_non_tebu"):
+            st.session_state.halaman_aktif = "non_tebu"
+            st.rerun()
+
+    with k2:
+        st.markdown(
+            """
+            <div class="menu-card">
+                <div class="menu-card-badge">MENU 02 · PRIORITAS PANEN</div>
+                <h3 class="menu-card-title">🗺️ Lahan Tebu</h3>
+                <p class="menu-card-text">Cek urutan blok paling cepat panen, perubahan warna otomatis H-30, tautan Google Maps, dan jadwal agronomi.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Masuk ke Lahan Tebu →", type="primary", use_container_width=True, key="go_tebu"):
+            st.session_state.halaman_aktif = "tebu"
+            st.rerun()
+
+    with k3:
+        st.markdown(
+            """
+            <div class="menu-card">
+                <div class="menu-card-badge">MENU 03 · KEMITRAAN</div>
+                <h3 class="menu-card-title">🧮 Kalkulator Tebu</h3>
+                <p class="menu-card-text">Hitung bagi hasil PC/RC, fee lahan, jatah DO, pengembalian modal, lalu cetak slip PDF siap bagikan.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button("Masuk ke Kalkulator Tebu →", type="primary", use_container_width=True, key="go_kalkulator"):
+            st.session_state.halaman_aktif = "kalkulator"
+            st.rerun()
+
+    if st.session_state.lahan_tebu:
+        st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            st.markdown('<div class="card-title-bar">⏱️ Sorotan Cepat: Blok Tebu Terdekat Panen</div>', unsafe_allow_html=True)
+            top_tebu = sorted(st.session_state.lahan_tebu, key=lambda x: status_efektif_tebu(x)["prioritas_panen"])[:3]
+            cols_s = st.columns(len(top_tebu))
+            for idx_s, blk in enumerate(top_tebu):
+                info_s = status_efektif_tebu(blk)
+                sisa_s = info_s["sisa_hari"]
+                label_s = "Siap Panen" if sisa_s <= 0 else f"H-{sisa_s} hari"
+                cols_s[idx_s].metric(blk["nama_blok"], label_s, delta=f"Est. {info_s['est_panen']}")
+
+
+# ==============================================================================
 # 1. LAHAN PRIBADI NON TEBU
 # ==============================================================================
-if st.session_state.halaman_aktif == "non_tebu":
+elif st.session_state.halaman_aktif == "non_tebu":
     with st.container(border=True):
         st.markdown('<div class="card-title-bar">🌱 Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
         items = st.session_state.lahan_non_tebu
