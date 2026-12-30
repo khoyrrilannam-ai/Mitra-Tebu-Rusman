@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 import io
 import json
 import math
@@ -23,7 +23,6 @@ from bagi_hasil_tebu import (
 
 URL_GAMBAR_TEBU = "https://sumbersaripetung.com/wp-content/uploads/2014/11/sumbersaripetung-perkebunan-tebu.jpg"
 DATA_FILE = Path(__file__).resolve().parent / "data_mitra_tebu.json"
-MIN_TITIK_KELILING = 4
 
 st.set_page_config(
     page_title="Mitra Tebu Rusman",
@@ -66,6 +65,8 @@ DEFAULT_LAHAN_TEBU = [
         "varietas": "RGM 1010",
         "tipe": "PC (Plant Cane)",
         "status_lahan": "PC (Plant Cane)",
+        "tanggal_tanam": "2026-03-15",
+        "target_panen_bulan": 11,
         "luas_ha": 2.5,
         "ph_tanah": 6.2,
         "drainase": "Baik",
@@ -86,18 +87,15 @@ DEFAULT_LAHAN_TEBU = [
         "varietas": "RGM 1010",
         "tipe": "RC (Ratoon Cane)",
         "status_lahan": "RC (Ratoon Cane)",
+        "tanggal_tanam": "2026-01-10",
+        "target_panen_bulan": 10,
         "luas_ha": 1.75,
         "ph_tanah": 5.9,
         "drainase": "Sedang",
         "irigasi": "Sumur Bor",
         "lat": -4.8842,
         "lon": 105.2468,
-        "poligon": [
-            [-4.8836, 105.2460],
-            [-4.8837, 105.2476],
-            [-4.8849, 105.2475],
-            [-4.8848, 105.2461],
-        ],
+        "poligon": [],
         "catatan": "Ratoon ke-1, sedang persiapan klentek dan pengendalian gulma.",
     },
 ]
@@ -121,6 +119,22 @@ DEFAULT_LAHAN_NON_TEBU = [
         "catatan": "Bedengan rapi, rotasi tanaman terjaga.",
     },
 ]
+
+
+def url_google_maps(lat: float, lon: float) -> str:
+    return f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
+
+
+def info_umur_tanam(tgl_str: str, target_bulan: int = 11):
+    try:
+        tgl = date.fromisoformat(str(tgl_str))
+    except Exception:
+        return 0, 0.0, "-"
+    hari = max(0, (date.today() - tgl).days)
+    bulan = hari / 30.4375
+    est_panen_hari = int(round(max(1, target_bulan) * 30.4375))
+    tgl_panen = tgl.fromordinal(tgl.toordinal() + est_panen_hari)
+    return hari, bulan, tgl_panen.strftime("%Y-%m-%d")
 
 
 def muat_data_awal():
@@ -173,21 +187,6 @@ def parse_poligon_keliling(teks: str):
     return pts
 
 
-def validasi_poligon_dan_pusat(parsed_c, parsed_p):
-    if parsed_p is None:
-        return False, "Format titik keliling tidak valid. Gunakan 1 baris = lat, lon."
-    if len(parsed_p) < MIN_TITIK_KELILING:
-        return (
-            False,
-            f"Titik keliling minimal {MIN_TITIK_KELILING} titik. Untuk lahan bentuk L atau berliku, isi {MIN_TITIK_KELILING} titik atau lebih berurutan.",
-        )
-    if parsed_c is None:
-        lat, lon = centroid_poligon(parsed_p)
-    else:
-        lat, lon = parsed_c
-    return True, (lat, lon)
-
-
 def hitung_luas_poligon_ha(pts) -> float:
     if not pts or len(pts) < 3:
         return 0.0
@@ -227,7 +226,7 @@ def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: s
     return parse_nominal(teks_input, default=default_val)
 
 
-def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=460, popup_builder=None):
+def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, popup_builder=None):
     default_lat = items[0]["lat"] if items else -4.8765
     default_lon = items[0]["lon"] if items else 105.2345
 
@@ -262,7 +261,7 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=460, pop
                 fill=True,
                 fill_color=warna_hex,
                 fill_opacity=0.28,
-                popup=folium.Popup(popup_html, max_width=310),
+                popup=folium.Popup(popup_html, max_width=320),
                 tooltip=f"{item['nama_blok']} ({item['luas_ha']} Ha)",
             ).add_to(peta)
             bounds.extend(poligon)
@@ -271,7 +270,7 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=460, pop
 
         folium.Marker(
             location=[item["lat"], item["lon"]],
-            popup=folium.Popup(popup_html, max_width=310),
+            popup=folium.Popup(popup_html, max_width=320),
             tooltip=f"{item['nama_blok']} ({item['luas_ha']} Ha)",
             icon=folium.Icon(color=warna_pin, icon="leaf"),
         ).add_to(peta)
@@ -342,17 +341,14 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
     if len(draft) >= 3:
         folium.Polygon(draft, color="#2A7933", fill=True, fill_opacity=0.25).add_to(peta_pilih)
 
-    klik_data = st_folium(peta_pilih, width=None, height=340, use_container_width=True, key=f"picker_{prefix_key}")
+    klik_data = st_folium(peta_pilih, width=None, height=320, use_container_width=True, key=f"picker_{prefix_key}")
     if klik_data and klik_data.get("last_clicked"):
         pt_baru = [round(klik_data["last_clicked"]["lat"], 6), round(klik_data["last_clicked"]["lng"], 6)]
         if not draft or draft[-1] != pt_baru:
             draft.append(pt_baru)
             st.rerun()
 
-    st.caption(
-        f"Titik terkumpul: **{len(draft)}** (minimal **{MIN_TITIK_KELILING}** titik; "
-        "bentuk L/berliku bisa 4, 6, 8+ titik berurutan)."
-    )
+    st.caption(f"Titik opsional terkumpul: **{len(draft)}** (boleh dikosongkan jika cukup koordinat Google Maps).")
 
     b1, b2, b3 = st.columns(3)
     if b1.button("↩️ Hapus Titik", key=f"del_{prefix_key}", use_container_width=True) and draft:
@@ -365,11 +361,9 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
         st.session_state[f"poly_txt_{prefix_key}"] = "\n".join(f"{p[0]:.6f}, {p[1]:.6f}" for p in draft)
         c_lat, c_lon = centroid_poligon(draft)
         st.session_state[f"coord_txt_{prefix_key}"] = f"{c_lat:.6f}, {c_lon:.6f}"
-        if len(draft) >= MIN_TITIK_KELILING:
+        if len(draft) >= 3:
             st.session_state[f"luas_draft_{prefix_key}"] = round(hitung_luas_poligon_ha(draft), 2)
-            st.toast("Titik keliling & estimasi luas diterapkan ke form.", icon="✅")
-        else:
-            st.toast(f"Titik diterapkan. Tambah hingga minimal {MIN_TITIK_KELILING} titik untuk simpan.", icon="⚠️")
+        st.toast("Titik diterapkan ke form.", icon="✅")
         st.rerun()
 
 
@@ -540,17 +534,17 @@ if st.session_state.halaman_aktif == "non_tebu":
         m3.metric("Jenis Tanaman", ", ".join(jenis_unik[:2]) if jenis_unik else "-")
 
         def popup_non_tebu(x):
-            luas_poly = hitung_luas_poligon_ha(x.get("poligon") or [])
-            extra = f"<br>Estimasi Keliling: {luas_poly:.2f} Ha" if luas_poly > 0 else ""
+            gmaps = url_google_maps(x["lat"], x["lon"])
             return (
                 f"<div style='font-family:sans-serif;font-size:12px;'>"
                 f"<b>{x['nama_blok']}</b><br>Tanaman: {x['jenis_tanaman']}<br>"
                 f"Kategori: {x['kategori']}<br>Lokasi: {x['lokasi']}<br>"
-                f"Luas Tercatat: {x['luas_ha']} Ha{extra}<br>Air: {x['sistem_air']}<br>"
+                f"Luas: {x['luas_ha']} Ha | Air: {x['sistem_air']}<br>"
+                f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
                 f"<i>{x['catatan']}</i></div>"
             )
 
-        render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=440, popup_builder=popup_non_tebu)
+        render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=420, popup_builder=popup_non_tebu)
 
         if items:
             df_nt = pd.DataFrame(
@@ -561,18 +555,23 @@ if st.session_state.halaman_aktif == "non_tebu":
                         "Kategori": x["kategori"],
                         "Lokasi": x["lokasi"],
                         "Luas (Ha)": x["luas_ha"],
-                        "Titik Keliling": len(x.get("poligon") or []),
                         "Sistem Air": x["sistem_air"],
+                        "Google Maps": url_google_maps(x["lat"], x["lon"]),
                         "Catatan": x["catatan"],
                     }
                     for x in items
                 ]
             )
-            st.dataframe(df_nt, use_container_width=True, hide_index=True)
+            st.dataframe(
+                df_nt,
+                use_container_width=True,
+                hide_index=True,
+                column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
+            )
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
-        with st.expander("🖱️ Ambil Titik Keliling dari Peta"):
+        with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta"):
             render_picker_poligon("nt", (-5.4500, 105.2700), items)
 
         with st.form("form_non_tebu", clear_on_submit=True):
@@ -583,25 +582,21 @@ if st.session_state.halaman_aktif == "non_tebu":
             f_lokasi = c2.text_input("Lokasi / Desa", value="Lampung")
             f_luas = c1.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
             f_air = c2.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
-            f_coord = c1.text_input("Koordinat Pusat", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
-            f_poly_txt = st.text_area(
-                f"Titik Keliling (minimal {MIN_TITIK_KELILING} baris; bentuk L isi 4–8+ titik berurutan)",
-                value=st.session_state.get("poly_txt_nt", ""),
-                placeholder="-5.4496, 105.2695\n-5.4496, 105.2705\n-5.4504, 105.2705\n-5.4504, 105.2695",
-                height=105,
-            )
+            f_coord = c1.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
+            f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=80)
             f_catatan = st.text_area("Catatan Kondisi Lahan")
 
             if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
-                ok_val, hasil_val = validasi_poligon_dan_pusat(parsed_c, parsed_p)
                 if not f_blok.strip() or not f_tanaman.strip():
                     st.warning("Nama Petak dan Jenis Tanaman wajib diisi.")
-                elif not ok_val:
-                    st.error(hasil_val)
+                elif parsed_p is None:
+                    st.error("Format titik keliling tidak valid.")
+                elif parsed_c is None and len(parsed_p) < 3:
+                    st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
                 else:
-                    lat, lon = hasil_val
+                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
                     items.append({
                         "nama_blok": f_blok.strip(),
                         "jenis_tanaman": f_tanaman.strip(),
@@ -622,61 +617,73 @@ if st.session_state.halaman_aktif == "non_tebu":
 
 
 # ==============================================================================
-# 2. LAHAN TEBU (PETA KELILING + KONDISI LAHAN)
+# 2. LAHAN TEBU (PETA KELILING OPSIONAL + GOOGLE MAPS + UMUR TANAM)
 # ==============================================================================
 elif st.session_state.halaman_aktif == "tebu":
     with st.container(border=True):
-        st.markdown('<div class="card-title-bar">🗺️ Lahan Tebu — Peta Keliling &amp; Kondisi Lahan</div>', unsafe_allow_html=True)
+        st.markdown('<div class="card-title-bar">🗺️ Lahan Tebu — Umur Tanam, Kondisi &amp; Google Maps</div>', unsafe_allow_html=True)
         items = st.session_state.lahan_tebu
         total_luas = sum(x["luas_ha"] for x in items)
+
+        siap_panen = 0
+        for x in items:
+            _, bln, _ = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
+            if x.get("status_lahan") == "Siap Panen" or bln >= float(x.get("target_panen_bulan", 11)):
+                siap_panen += 1
 
         m1, m2, m3 = st.columns(3)
         m1.metric("Total Blok Tebu", f"{len(items)} Blok")
         m2.metric("Total Luas Tebu", f"{total_luas:.2f} Ha")
-        m3.metric(
-            "Siap Panen / Perawatan",
-            f"{sum(1 for x in items if x['status_lahan'] in ('Siap Panen', 'Perlu Perawatan / Hama'))} Blok",
-        )
+        m3.metric("Mendekati / Siap Panen", f"{siap_panen} Blok")
 
         def popup_tebu(x):
-            luas_poly = hitung_luas_poligon_ha(x.get("poligon") or [])
-            extra = f"<br>Estimasi Keliling: {luas_poly:.2f} Ha" if luas_poly > 0 else ""
+            hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
+            gmaps = url_google_maps(x["lat"], x["lon"])
             return (
                 f"<div style='font-family:sans-serif;font-size:12px;'>"
                 f"<b>{x['nama_blok']}</b><br>Petani: {x['petani']}<br>"
-                f"Varietas: {x['varietas']} ({x['tipe']})<br>Status: {x['status_lahan']}<br>"
-                f"Luas Tercatat: {x['luas_ha']} Ha{extra}<br>"
-                f"pH: {x['ph_tanah']} | Drainase: {x['drainase']}<br>"
+                f"Varietas: {x['varietas']} ({x['tipe']})<br>"
+                f"Umur Tanam: {bln:.1f} bln ({hari} hr) | Est. Panen: {est_panen}<br>"
+                f"Luas: {x['luas_ha']} Ha | pH: {x['ph_tanah']}<br>"
+                f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
                 f"<i>{x['catatan']}</i></div>"
             )
 
-        render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=460, popup_builder=popup_tebu)
+        render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=440, popup_builder=popup_tebu)
         st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama")
 
         if items:
-            df_t = pd.DataFrame(
-                [
-                    {
-                        "Nama Blok": x["nama_blok"],
-                        "Petani": x["petani"],
-                        "Varietas": x["varietas"],
-                        "Tipe": x["tipe"],
-                        "Status": x["status_lahan"],
-                        "Luas (Ha)": x["luas_ha"],
-                        "Titik": len(x.get("poligon") or []),
-                        "pH": x["ph_tanah"],
-                        "Drainase": x["drainase"],
-                        "Irigasi": x["irigasi"],
-                        "Catatan": x["catatan"],
-                    }
-                    for x in items
-                ]
+            rows_t = []
+            for x in items:
+                hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
+                rows_t.append({
+                    "Nama Blok": x["nama_blok"],
+                    "Petani": x["petani"],
+                    "Varietas": x["varietas"],
+                    "Tipe": x["tipe"],
+                    "Tgl Tanam": x.get("tanggal_tanam", "-"),
+                    "Umur": f"{bln:.1f} bln ({hari} hr)",
+                    "Est. Panen": est_panen,
+                    "Luas (Ha)": x["luas_ha"],
+                    "Status": x["status_lahan"],
+                    "Google Maps": url_google_maps(x["lat"], x["lon"]),
+                    "Catatan": x["catatan"],
+                })
+            st.dataframe(
+                pd.DataFrame(rows_t),
+                use_container_width=True,
+                hide_index=True,
+                column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
             )
-            st.dataframe(df_t, use_container_width=True, hide_index=True)
+
+            pilih_map = st.selectbox("Buka Cepat Lokasi Blok di Google Maps", [x["nama_blok"] for x in items], key="gmaps_quick_tebu")
+            target_m = next((x for x in items if x["nama_blok"] == pilih_map), None)
+            if target_m:
+                st.link_button("📍 Buka di Google Maps", url_google_maps(target_m["lat"], target_m["lon"]))
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Blok Tebu Baru</div>', unsafe_allow_html=True)
-        with st.expander("🖱️ Ambil Titik Keliling dari Peta"):
+        with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta"):
             render_picker_poligon("tebu", (-4.8765, 105.2345), items)
 
         with st.form("form_tebu", clear_on_submit=True):
@@ -685,36 +692,36 @@ elif st.session_state.halaman_aktif == "tebu":
             f_petani = c2.text_input("Nama Petani", placeholder="Contoh: Bapak Budi")
             f_var = c1.text_input("Varietas", value="RGM 1010")
             f_tipe = c2.selectbox("Tipe Tanam (Kalkulator)", ["PC (Plant Cane)", "RC (Ratoon Cane)"])
+            f_tgl = c1.date_input("Tanggal Tanam / Kepras", value=date.today())
+            f_target_bln = c2.number_input("Target Umur Panen (Bulan)", min_value=6, max_value=18, value=11, step=1)
             f_status = c1.selectbox("Status Peta", list(WARNA_STATUS_TEBU.keys()))
             f_luas = c2.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_tebu", 1.0)), step=0.05)
             f_ph = c1.number_input("pH Tanah", min_value=3.0, max_value=9.0, value=6.0, step=0.1)
             f_drain = c2.selectbox("Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
             f_irig = c1.selectbox("Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
-            f_coord = c2.text_input("Koordinat Pusat", value=st.session_state.get("coord_txt_tebu", "-4.876500, 105.234500"))
-            f_poly_txt = st.text_area(
-                f"Titik Keliling (minimal {MIN_TITIK_KELILING} baris; bentuk L isi 4–8+ titik berurutan)",
-                value=st.session_state.get("poly_txt_tebu", ""),
-                placeholder="-4.8758, 105.2338\n-4.8758, 105.2354\n-4.8772, 105.2353\n-4.8771, 105.2337",
-                height=105,
-            )
+            f_coord = c2.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_tebu", "-4.876500, 105.234500"))
+            f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_tebu", ""), height=80)
             f_catatan = st.text_area("Catatan Lapangan")
 
             if st.form_submit_button("Simpan Blok Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
-                ok_val, hasil_val = validasi_poligon_dan_pusat(parsed_c, parsed_p)
                 if not f_blok.strip() or not f_petani.strip():
                     st.warning("Nama Blok dan Nama Petani wajib diisi.")
-                elif not ok_val:
-                    st.error(hasil_val)
+                elif parsed_p is None:
+                    st.error("Format titik keliling tidak valid.")
+                elif parsed_c is None and len(parsed_p) < 3:
+                    st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
                 else:
-                    lat, lon = hasil_val
+                    lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
                     items.append({
                         "nama_blok": f_blok.strip(),
                         "petani": f_petani.strip(),
                         "varietas": f_var.strip() or "RGM 1010",
                         "tipe": f_tipe,
                         "status_lahan": f_status,
+                        "tanggal_tanam": f_tgl.isoformat(),
+                        "target_panen_bulan": int(f_target_bln),
                         "luas_ha": f_luas,
                         "ph_tanah": f_ph,
                         "drainase": f_drain,
@@ -799,6 +806,9 @@ else:
                     st.session_state["inp_luas_ha"] = float(data_t["luas_ha"])
                     st.session_state["last_blok_tebu"] = pilih_blok
                     st.rerun()
+                if data_t:
+                    hari, bln, est_p = info_umur_tanam(data_t.get("tanggal_tanam", ""), int(data_t.get("target_panen_bulan", 11)))
+                    st.caption(f"Umur blok: **{bln:.1f} bln** ({hari} hr) · Est. panen: **{est_p}**")
             else:
                 st.session_state["last_blok_tebu"] = "-- Input Manual --"
 
