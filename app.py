@@ -3,6 +3,7 @@ import io
 import json
 import math
 from pathlib import Path
+import urllib.request
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -97,6 +98,39 @@ def simpan_data_persisten(lahan_tebu, lahan_non_tebu):
         return True
     except Exception:
         return False
+
+
+def ambil_drive_sync_url() -> str:
+    try:
+        return str(st.secrets.get("DRIVE_SYNC_URL", "")).strip()
+    except Exception:
+        return ""
+
+
+def sinkron_ke_drive(lahan_tebu, lahan_non_tebu):
+    url = ambil_drive_sync_url()
+    if not url:
+        return False, "DRIVE_SYNC_URL belum diisi di .streamlit/secrets.toml atau Secrets Streamlit Cloud."
+    payload = json.dumps(
+        {
+            "app": "Mitra Tebu Rusman",
+            "updated_at": datetime.now().isoformat(),
+            "lahan_tebu": lahan_tebu,
+            "lahan_non_tebu": lahan_non_tebu,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return True, f"Tersinkron ke Google Drive (HTTP {resp.status})."
+    except Exception as exc:
+        return False, f"Gagal sync ke Google Drive: {exc}"
 
 
 def parse_koordinat_petak(teks: str):
@@ -334,14 +368,129 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
         st.rerun()
 
 
-def render_panel_reset_data(key_prefix: str):
-    with st.expander("⚠️ Reset Data"):
-        st.caption("Menghapus seluruh data Lahan Tebu dan Lahan Pribadi Non Tebu (di sesi & file JSON).")
-        if st.button("Kosongkan Semua Data Lahan", type="secondary", key=f"btn_reset_{key_prefix}"):
+def render_kelola_lahan(items, state_key: str, mode: str):
+    if not items:
+        return
+    names = [x["nama_blok"] for x in items]
+    with st.expander("✏️ Perbarui / 🗑️ Hapus Lahan Tersimpan"):
+        pilih = st.selectbox("Pilih Lahan", names, key=f"pilih_kelola_{mode}")
+        idx = names.index(pilih)
+        data = items[idx]
+
+        with st.form(f"form_edit_{mode}"):
+            c1, c2 = st.columns(2)
+            e_nama = c1.text_input("Nama Blok / Petak", value=data["nama_blok"])
+            e_luas = c2.number_input("Luas (Ha)", min_value=0.01, value=float(data.get("luas_ha", 0.5)), step=0.05)
+
+            if mode == "tebu":
+                e_petani = c1.text_input("Nama Petani", value=data.get("petani", "-"))
+                e_var = c2.text_input("Varietas", value=data.get("varietas", "RGM 1010"))
+                tipe_opts = ["PC (Plant Cane)", "RC (Ratoon Cane)"]
+                e_tipe = c1.selectbox("Tipe Tanam", tipe_opts, index=tipe_opts.index(data["tipe"]) if data.get("tipe") in tipe_opts else 0)
+                status_opts = list(WARNA_STATUS_TEBU.keys())
+                e_status = c2.selectbox("Status Peta", status_opts, index=status_opts.index(data["status_lahan"]) if data.get("status_lahan") in status_opts else 0)
+                try:
+                    tgl_awal = date.fromisoformat(str(data.get("tanggal_tanam", date.today().isoformat())))
+                except Exception:
+                    tgl_awal = date.today()
+                e_tgl = c1.date_input("Tanggal Tanam / Kepras", value=tgl_awal)
+                e_target = c2.number_input("Target Umur Panen (Bulan)", min_value=6, max_value=18, value=int(data.get("target_panen_bulan", 11)), step=1)
+            else:
+                e_tanaman = c1.text_input("Jenis Tanaman", value=data.get("jenis_tanaman", "-"))
+                kat_opts = list(WARNA_STATUS_NON_TEBU.keys())
+                e_kat = c2.selectbox("Kategori", kat_opts, index=kat_opts.index(data["kategori"]) if data.get("kategori") in kat_opts else 0)
+                e_lokasi = c1.text_input("Lokasi / Desa", value=data.get("lokasi", "-"))
+                air_opts = ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"]
+                e_air = c2.selectbox("Sistem Air", air_opts, index=air_opts.index(data["sistem_air"]) if data.get("sistem_air") in air_opts else 0)
+
+            e_coord = st.text_input("Koordinat (lat, lon)", value=f"{data['lat']:.6f}, {data['lon']:.6f}")
+            poly_awal = "\n".join(f"{p[0]:.6f}, {p[1]:.6f}" for p in (data.get("poligon") or []))
+            e_poly = st.text_area("Titik Keliling (1 baris = lat, lon)", value=poly_awal, height=80)
+            e_catatan = st.text_area("Catatan", value=data.get("catatan", "-"))
+
+            c_upd, c_del = st.columns(2)
+            upd = c_upd.form_submit_button("💾 Perbarui Data Lahan", type="primary", use_container_width=True)
+            hapus = c_del.form_submit_button("🗑️ Hapus Lahan Ini", use_container_width=True)
+
+            if upd:
+                parsed_c = parse_koordinat_petak(e_coord)
+                parsed_p = parse_poligon_keliling(e_poly)
+                if parsed_p is None or parsed_c is None:
+                    st.error("Format koordinat atau titik keliling tidak valid.")
+                else:
+                    data["nama_blok"] = e_nama.strip() or data["nama_blok"]
+                    data["luas_ha"] = e_luas
+                    data["lat"], data["lon"] = parsed_c
+                    data["poligon"] = parsed_p
+                    data["catatan"] = e_catatan.strip() or "-"
+                    if mode == "tebu":
+                        data["petani"] = e_petani.strip() or "-"
+                        data["varietas"] = e_var.strip() or "RGM 1010"
+                        data["tipe"] = e_tipe
+                        data["status_lahan"] = e_status
+                        data["tanggal_tanam"] = e_tgl.isoformat()
+                        data["target_panen_bulan"] = int(e_target)
+                    else:
+                        data["jenis_tanaman"] = e_tanaman.strip() or "-"
+                        data["kategori"] = e_kat
+                        data["lokasi"] = e_lokasi.strip() or "-"
+                        data["sistem_air"] = e_air
+
+                    st.session_state[state_key] = items
+                    simpan_data_persisten(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
+                    st.success("Data lahan diperbarui.")
+                    st.rerun()
+
+            if hapus:
+                items.pop(idx)
+                st.session_state[state_key] = items
+                simpan_data_persisten(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
+                st.success("Lahan dihapus.")
+                st.rerun()
+
+
+def render_panel_drive_dan_reset(key_prefix: str):
+    with st.expander("☁️ Backup / Sync Google Drive & ⚠️ Reset Data"):
+        payload_json = json.dumps(
+            {
+                "updated_at": datetime.now().isoformat(),
+                "lahan_tebu": st.session_state.lahan_tebu,
+                "lahan_non_tebu": st.session_state.lahan_non_tebu,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        c_dl, c_sync, c_rst = st.columns(3)
+        c_dl.download_button(
+            "⬇️ Unduh Backup JSON",
+            data=payload_json.encode("utf-8"),
+            file_name="data_mitra_tebu.json",
+            mime="application/json",
+            use_container_width=True,
+            key=f"dl_json_{key_prefix}",
+        )
+        if c_sync.button("☁️ Sync ke Google Drive", use_container_width=True, key=f"sync_drv_{key_prefix}"):
+            ok, msg = sinkron_ke_drive(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
+            (st.success if ok else st.warning)(msg)
+        if c_rst.button("🗑️ Kosongkan Semua", type="secondary", use_container_width=True, key=f"rst_all_{key_prefix}"):
             st.session_state.lahan_tebu = []
             st.session_state.lahan_non_tebu = []
             simpan_data_persisten([], [])
             st.rerun()
+
+        up_file = st.file_uploader("Upload Backup JSON untuk Restore", type=["json"], key=f"up_json_{key_prefix}")
+        if up_file is not None:
+            try:
+                raw = json.loads(up_file.getvalue().decode("utf-8"))
+                tebu_baru = list(raw.get("lahan_tebu", []))
+                non_baru = list(raw.get("lahan_non_tebu", []))
+                st.session_state.lahan_tebu = tebu_baru
+                st.session_state.lahan_non_tebu = non_baru
+                simpan_data_persisten(tebu_baru, non_baru)
+                st.success("Backup JSON berhasil di-restore.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"File JSON tidak valid: {exc}")
 
 
 # ================= INISIALISASI STATE =================
@@ -545,10 +694,11 @@ if st.session_state.halaman_aktif == "non_tebu":
                 hide_index=True,
                 column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
             )
+            render_kelola_lahan(items, "lahan_non_tebu", "non_tebu")
         else:
             st.info("Belum ada data lahan pribadi non tebu. Tambahkan petak baru di form di bawah.")
 
-        render_panel_reset_data("non_tebu")
+        render_panel_drive_dan_reset("non_tebu")
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
@@ -661,10 +811,12 @@ elif st.session_state.halaman_aktif == "tebu":
             target_m = next((x for x in items if x["nama_blok"] == pilih_map), None)
             if target_m:
                 st.link_button("📍 Buka di Google Maps", url_google_maps(target_m["lat"], target_m["lon"]))
+
+            render_kelola_lahan(items, "lahan_tebu", "tebu")
         else:
             st.info("Belum ada data blok tebu. Tambahkan blok baru di form di bawah.")
 
-        render_panel_reset_data("tebu")
+        render_panel_drive_dan_reset("tebu")
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Blok Tebu Baru</div>', unsafe_allow_html=True)
