@@ -272,7 +272,7 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, pop
     if target is None and bounds:
         peta.fit_bounds(bounds, padding=(25, 25))
 
-    st_folium(peta, width=None, height=height, width_mode="stretch", key=f"map_{key_suffix}")
+    st_folium(peta, width=None, height=height, use_container_width=True, key=f"map_{key_suffix}")
 
 
 def render_picker_poligon(prefix_key, default_center, items_ref):
@@ -302,7 +302,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
         placeholder="Contoh: -5.382145, 105.254312",
         key=f"loncat_{prefix_key}",
     )
-    if btn_col.button("🎯 Geser Peta", key=f"btn_geser_{prefix_key}", width="stretch"):
+    if btn_col.button("🎯 Geser Peta", key=f"btn_geser_{prefix_key}", use_container_width=True):
         parsed_jump = parse_koordinat_petak(loncat_teks)
         if parsed_jump is None:
             st.warning("Format tidak valid. Gunakan: -5.382145, 105.254312")
@@ -336,7 +336,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
     if len(draft) >= 3:
         folium.Polygon(draft, color="#2A7933", fill=True, fill_opacity=0.28).add_to(peta_pilih)
 
-    klik_data = st_folium(peta_pilih, width=None, height=320, width_mode="stretch", key=f"picker_{prefix_key}")
+    klik_data = st_folium(peta_pilih, width=None, height=320, use_container_width=True, key=f"picker_{prefix_key}")
     if klik_data and klik_data.get("last_clicked"):
         pt_baru = [round(klik_data["last_clicked"]["lat"], 6), round(klik_data["last_clicked"]["lng"], 6)]
         if not draft or draft[-1] != pt_baru:
@@ -346,13 +346,13 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
     st.caption(f"Titik opsional terkumpul: **{len(draft)}** (boleh dikosongkan; otomatis jadi petakan dari luas).")
 
     b1, b2, b3 = st.columns(3)
-    if b1.button("↩️ Hapus Titik", key=f"del_{prefix_key}", width="stretch") and draft:
+    if b1.button("↩️ Hapus Titik", key=f"del_{prefix_key}", use_container_width=True) and draft:
         draft.pop()
         st.rerun()
-    if b2.button("🗑️ Reset", key=f"rst_{prefix_key}", width="stretch"):
+    if b2.button("🗑️ Reset", key=f"rst_{prefix_key}", use_container_width=True):
         st.session_state[draft_key] = []
         st.rerun()
-    if b3.button("✅ Terapkan ke Form", key=f"apply_{prefix_key}", type="primary", width="stretch") and draft:
+    if b3.button("✅ Terapkan ke Form", key=f"apply_{prefix_key}", type="primary", use_container_width=True) and draft:
         st.session_state[f"poly_txt_{prefix_key}"] = "\n".join(f"{p[0]:.6f}, {p[1]:.6f}" for p in draft)
         c_lat, c_lon = centroid_poligon(draft)
         st.session_state[f"coord_txt_{prefix_key}"] = f"{c_lat:.6f}, {c_lon:.6f}"
@@ -403,8 +403,8 @@ def render_kelola_lahan(items, state_key: str, mode: str):
             e_catatan = st.text_area("Catatan", value=data.get("catatan", "-"))
 
             c_upd, c_del = st.columns(2)
-            upd = c_upd.form_submit_button("💾 Perbarui Data Lahan", type="primary", width="stretch")
-            hapus = c_del.form_submit_button("🗑️ Hapus Lahan Ini", width="stretch")
+            upd = c_upd.form_submit_button("💾 Perbarui Data Lahan", type="primary", use_container_width=True)
+            hapus = c_del.form_submit_button("🗑️ Hapus Lahan Ini", use_container_width=True)
 
             if upd:
                 parsed_c = parse_koordinat_petak(e_coord)
@@ -460,13 +460,13 @@ def render_panel_drive_dan_reset(key_prefix: str):
             data=payload_json.encode("utf-8"),
             file_name="data_mitra_tebu.json",
             mime="application/json",
-            width="stretch",
+            use_container_width=True,
             key=f"dl_json_{key_prefix}",
         )
-        if c_sync.button("☁️ Sync ke Google Drive", width="stretch", key=f"sync_drv_{key_prefix}"):
+        if c_sync.button("☁️ Sync ke Google Drive", use_container_width=True, key=f"sync_drv_{key_prefix}"):
             ok, msg = sinkron_ke_drive(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
             (st.success if ok else st.warning)(msg)
-        if c_rst.button("🗑️ Kosongkan Semua", type="secondary", width="stretch", key=f"rst_all_{key_prefix}"):
+        if c_rst.button("🗑️ Kosongkan Semua", type="secondary", use_container_width=True, key=f"rst_all_{key_prefix}"):
             st.session_state.lahan_tebu = []
             st.session_state.lahan_non_tebu = []
             simpan_data_persisten([], [])
@@ -615,7 +615,7 @@ bar1, bar2, bar3 = st.columns(3)
 with bar1:
     if st.button(
         "🌱 Lahan Pribadi Non Tebu",
-        width="stretch",
+        use_container_width=True,
         type="primary" if st.session_state.halaman_aktif == "non_tebu" else "secondary",
     ):
         st.session_state.halaman_aktif = "non_tebu"
@@ -623,7 +623,7 @@ with bar1:
 with bar2:
     if st.button(
         "🗺️ Lahan Tebu",
-        width="stretch",
+        use_container_width=True,
         type="primary" if st.session_state.halaman_aktif == "tebu" else "secondary",
     ):
         st.session_state.halaman_aktif = "tebu"
@@ -631,7 +631,7 @@ with bar2:
 with bar3:
     if st.button(
         "🧮 Kalkulator Tebu",
-        width="stretch",
+        use_container_width=True,
         type="primary" if st.session_state.halaman_aktif == "kalkulator" else "secondary",
     ):
         st.session_state.halaman_aktif = "kalkulator"
@@ -684,7 +684,7 @@ if st.session_state.halaman_aktif == "non_tebu":
             )
             st.dataframe(
                 df_nt,
-                width="stretch",
+                use_container_width=True,
                 hide_index=True,
                 column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
             )
@@ -711,7 +711,7 @@ if st.session_state.halaman_aktif == "non_tebu":
             f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=80)
             f_catatan = st.text_area("Catatan Kondisi Lahan")
 
-            if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", width="stretch"):
+            if st.form_submit_button("Simpan Lahan Non Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
                 if not f_blok.strip() or not f_tanaman.strip():
@@ -796,7 +796,7 @@ elif st.session_state.halaman_aktif == "tebu":
                 })
             st.dataframe(
                 pd.DataFrame(rows_t),
-                width="stretch",
+                use_container_width=True,
                 hide_index=True,
                 column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
             )
@@ -834,7 +834,7 @@ elif st.session_state.halaman_aktif == "tebu":
             f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_tebu", ""), height=80)
             f_catatan = st.text_area("Catatan Lapangan")
 
-            if st.form_submit_button("Simpan Blok Tebu", type="primary", width="stretch"):
+            if st.form_submit_button("Simpan Blok Tebu", type="primary", use_container_width=True):
                 parsed_c = parse_koordinat_petak(f_coord)
                 parsed_p = parse_poligon_keliling(f_poly_txt)
                 if not f_blok.strip() or not f_petani.strip():
@@ -875,11 +875,11 @@ elif st.session_state.halaman_aktif == "tebu":
 else:
     sub1, sub2, _ = st.columns([1.4, 1.4, 3.2])
     with sub1:
-        if st.button("🧮 Input Kemitraan", width="stretch", type="primary" if st.session_state.sub_kalkulator == "input" else "secondary"):
+        if st.button("🧮 Input Kemitraan", use_container_width=True, type="primary" if st.session_state.sub_kalkulator == "input" else "secondary"):
             st.session_state.sub_kalkulator = "input"
             st.rerun()
     with sub2:
-        if st.button("📊 Ringkasan Hasil", width="stretch", type="primary" if st.session_state.sub_kalkulator == "ringkasan" else "secondary"):
+        if st.button("📊 Ringkasan Hasil", use_container_width=True, type="primary" if st.session_state.sub_kalkulator == "ringkasan" else "secondary"):
             st.session_state.sub_kalkulator = "ringkasan"
             st.rerun()
 
@@ -977,7 +977,7 @@ else:
                         rincian_modal[pos] = parse_nominal(st.session_state.get(f"rupiah_{prefix}_{slug}", "0"), default=0.0)
                 modal = sum(rincian_modal.values())
                 st.success(f"Total Modal: **{format_rp(modal)}**")
-                if st.button("＋ Tampilkan Semua Pos" if not st.session_state.tampil_semua_pos else "Ringkas Pos", width="stretch"):
+                if st.button("＋ Tampilkan Semua Pos" if not st.session_state.tampil_semua_pos else "Ringkas Pos", use_container_width=True):
                     st.session_state.tampil_semua_pos = not st.session_state.tampil_semua_pos
                     st.rerun()
             else:
@@ -989,8 +989,8 @@ else:
             porsi_mitra_sisa = st.number_input("Sisa Hasil Mitra (% dr Bersih)", min_value=0.0, max_value=100.0, value=float(porsi_mitra_sisa), step=5.0, key="inp_porsi_mitra_sisa")
             biaya_lain = input_rupiah_bertitik("Biaya Tambahan (Rp)", "biaya_lain", 0.0)
 
-            hitung_klik = st.button("🧮 Hitung & Buka Ringkasan", type="primary", width="stretch")
-            simpan_klik = st.button("Simpan ke Riwayat Sesi", width="stretch")
+            hitung_klik = st.button("🧮 Hitung & Buka Ringkasan", type="primary", use_container_width=True)
+            simpan_klik = st.button("Simpan ke Riwayat Sesi", use_container_width=True)
 
     inputs_data = {
         "luas_ha": luas_ha,
@@ -1064,16 +1064,16 @@ else:
         st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
         st.markdown(f'<div class="slip-pre">{teks_slip}</div>', unsafe_allow_html=True)
         b_salin, b_unduh = st.columns(2)
-        if b_salin.button("📋 Salin Slip", width="stretch"):
+        if b_salin.button("📋 Salin Slip", use_container_width=True):
             esc = teks_slip.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
             components.html(f"<script>navigator.clipboard.writeText(`{esc}`);</script>", height=0)
             st.toast("Slip disalin!", icon="✅")
-        b_unduh.download_button("⬇️ Unduh PDF", data=pdf_bytes, file_name="slip_bagi_hasil_tebu.pdf", mime="application/pdf", width="stretch")
+        b_unduh.download_button("⬇️ Unduh PDF", data=pdf_bytes, file_name="slip_bagi_hasil_tebu.pdf", mime="application/pdf", use_container_width=True)
 
     if st.session_state.riwayat:
         st.divider()
         df_r = pd.DataFrame(st.session_state.riwayat)
-        st.dataframe(df_r, width="stretch")
+        st.dataframe(df_r, use_container_width=True)
         buf = io.StringIO()
         df_r.to_csv(buf, index=False)
         st.download_button("Unduh Riwayat (.csv)", data=buf.getvalue().encode("utf-8"), file_name="riwayat_tebu.csv", mime="text/csv")
