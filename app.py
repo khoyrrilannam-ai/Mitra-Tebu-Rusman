@@ -187,6 +187,20 @@ def parse_poligon_keliling(teks: str):
     return pts
 
 
+def estimasi_petakan_persegi(lat: float, lon: float, luas_ha: float):
+    luas_m2 = max(100.0, float(luas_ha or 0.5) * 10_000.0)
+    sisi = math.sqrt(luas_m2)
+    rad = math.radians(lat)
+    dlat = (sisi * 0.5) / 111_132.92
+    dlon = (sisi * 0.5) / max(1.0, 111_412.84 * math.cos(rad))
+    return [
+        [lat - dlat, lon - dlon],
+        [lat - dlat, lon + dlon],
+        [lat + dlat, lon + dlon],
+        [lat + dlat, lon - dlon],
+    ]
+
+
 def hitung_luas_poligon_ha(pts) -> float:
     if not pts or len(pts) < 3:
         return 0.0
@@ -227,16 +241,24 @@ def input_rupiah_bertitik(label: str, key: str, default_val: float, help_text: s
 
 
 def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, popup_builder=None):
-    default_lat = items[0]["lat"] if items else -4.8765
-    default_lon = items[0]["lon"] if items else 105.2345
+    fokus_key = f"fokus_peta_{key_suffix}"
+    opsi_fokus = ["Semua Blok (Auto-Fit)"] + [x["nama_blok"] for x in items]
+    pilih_fokus = st.selectbox("Fokus Petakan", opsi_fokus, key=fokus_key)
 
-    peta = folium.Map(location=[default_lat, default_lon], zoom_start=14, tiles=None)
+    target = next((x for x in items if x["nama_blok"] == pilih_fokus), None)
+    default_lat = target["lat"] if target else (items[0]["lat"] if items else -4.8765)
+    default_lon = target["lon"] if target else (items[0]["lon"] if items else 105.2345)
+    zoom_awal = 17 if target else 15
+
+    peta = folium.Map(location=[default_lat, default_lon], zoom_start=zoom_awal, tiles=None)
+    # Satelit default di urutan pertama
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        attr="Esri",
-        name="Peta Satelit",
+        attr="Esri Satellite",
+        name="Satelit (Default)",
+        show=True,
     ).add_to(peta)
-    folium.TileLayer("OpenStreetMap", name="Peta Jalan").add_to(peta)
+    folium.TileLayer("OpenStreetMap", name="Peta Jalan", show=False).add_to(peta)
     folium.LayerControl().add_to(peta)
     Geocoder(
         collapsed=False,
@@ -250,23 +272,24 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, pop
         status_key = item.get("status_lahan") or item.get("kategori") or ""
         warna_hex = hex_map.get(status_key, "#2A7933")
         warna_pin = marker_map.get(status_key, "green")
-        poligon = item.get("poligon") or []
+        poligon_asli = item.get("poligon") or []
+        poligon_tampil = (
+            poligon_asli
+            if len(poligon_asli) >= 3
+            else estimasi_petakan_persegi(item["lat"], item["lon"], item.get("luas_ha", 0.5))
+        )
         popup_html = popup_builder(item) if popup_builder else f"<b>{item['nama_blok']}</b>"
 
-        if len(poligon) >= 3:
-            folium.Polygon(
-                locations=poligon,
-                color=warna_hex,
-                weight=3,
-                fill=True,
-                fill_color=warna_hex,
-                fill_opacity=0.28,
-                popup=folium.Popup(popup_html, max_width=320),
-                tooltip=f"{item['nama_blok']} ({item['luas_ha']} Ha)",
-            ).add_to(peta)
-            bounds.extend(poligon)
-        else:
-            bounds.append([item["lat"], item["lon"]])
+        folium.Polygon(
+            locations=poligon_tampil,
+            color=warna_hex,
+            weight=3,
+            fill=True,
+            fill_color=warna_hex,
+            fill_opacity=0.35,
+            popup=folium.Popup(popup_html, max_width=320),
+            tooltip=f"{item['nama_blok']} ({item['luas_ha']} Ha)",
+        ).add_to(peta)
 
         folium.Marker(
             location=[item["lat"], item["lon"]],
@@ -275,8 +298,11 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, pop
             icon=folium.Icon(color=warna_pin, icon="leaf"),
         ).add_to(peta)
 
-    if bounds:
-        peta.fit_bounds(bounds, padding=(20, 20))
+        if target is None:
+            bounds.extend(poligon_tampil)
+
+    if target is None and bounds:
+        peta.fit_bounds(bounds, padding=(25, 25))
 
     st_folium(peta, width=None, height=height, use_container_width=True, key=f"map_{key_suffix}")
 
@@ -291,7 +317,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
     if center_key not in st.session_state:
         st.session_state[center_key] = list(default_center)
     if zoom_key not in st.session_state:
-        st.session_state[zoom_key] = 14
+        st.session_state[zoom_key] = 16
 
     if items_ref:
         opsi_fokus = ["-- Gunakan Posisi Saat Ini --"] + [x["nama_blok"] for x in items_ref]
@@ -300,7 +326,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
             target = next((x for x in items_ref if x["nama_blok"] == pilih_fokus), None)
             if target:
                 st.session_state[center_key] = [target["lat"], target["lon"]]
-                st.session_state[zoom_key] = 16
+                st.session_state[zoom_key] = 17
 
     loncat_col, btn_col = st.columns([3.2, 1])
     loncat_teks = loncat_col.text_input(
@@ -314,17 +340,18 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
             st.warning("Format tidak valid. Gunakan: -5.382145, 105.254312")
         else:
             st.session_state[center_key] = [parsed_jump[0], parsed_jump[1]]
-            st.session_state[zoom_key] = 16
+            st.session_state[zoom_key] = 17
             st.rerun()
 
     clat, clon = st.session_state[center_key]
     peta_pilih = folium.Map(location=[clat, clon], zoom_start=st.session_state[zoom_key], tiles=None)
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        attr="Esri",
-        name="Peta Satelit",
+        attr="Esri Satellite",
+        name="Satelit (Default)",
+        show=True,
     ).add_to(peta_pilih)
-    folium.TileLayer("OpenStreetMap", name="Peta Jalan").add_to(peta_pilih)
+    folium.TileLayer("OpenStreetMap", name="Peta Jalan", show=False).add_to(peta_pilih)
     folium.LayerControl().add_to(peta_pilih)
     Geocoder(
         collapsed=False,
@@ -339,7 +366,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
     if len(draft) >= 2:
         folium.PolyLine(draft, color="#F6C834", weight=3).add_to(peta_pilih)
     if len(draft) >= 3:
-        folium.Polygon(draft, color="#2A7933", fill=True, fill_opacity=0.25).add_to(peta_pilih)
+        folium.Polygon(draft, color="#2A7933", fill=True, fill_opacity=0.28).add_to(peta_pilih)
 
     klik_data = st_folium(peta_pilih, width=None, height=320, use_container_width=True, key=f"picker_{prefix_key}")
     if klik_data and klik_data.get("last_clicked"):
@@ -348,7 +375,7 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
             draft.append(pt_baru)
             st.rerun()
 
-    st.caption(f"Titik opsional terkumpul: **{len(draft)}** (boleh dikosongkan jika cukup koordinat Google Maps).")
+    st.caption(f"Titik opsional terkumpul: **{len(draft)}** (boleh dikosongkan; otomatis jadi petakan dari luas).")
 
     b1, b2, b3 = st.columns(3)
     if b1.button("↩️ Hapus Titik", key=f"del_{prefix_key}", use_container_width=True) and draft:
@@ -373,9 +400,9 @@ if "riwayat" not in st.session_state:
 if "tampil_semua_pos" not in st.session_state:
     st.session_state.tampil_semua_pos = True
 if "halaman_aktif" not in st.session_state:
-    st.session_state.halaman_aktif = "non_tebu"  # non_tebu | tebu | kalkulator
+    st.session_state.halaman_aktif = "non_tebu"
 if "sub_kalkulator" not in st.session_state:
-    st.session_state.sub_kalkulator = "input"  # input | ringkasan
+    st.session_state.sub_kalkulator = "input"
 if "lahan_tebu" not in st.session_state or "lahan_non_tebu" not in st.session_state:
     loaded_tebu, loaded_non_tebu = muat_data_awal()
     st.session_state.lahan_tebu = loaded_tebu
@@ -544,7 +571,7 @@ if st.session_state.halaman_aktif == "non_tebu":
                 f"<i>{x['catatan']}</i></div>"
             )
 
-        render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=420, popup_builder=popup_non_tebu)
+        render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=430, popup_builder=popup_non_tebu)
 
         if items:
             df_nt = pd.DataFrame(
@@ -617,7 +644,7 @@ if st.session_state.halaman_aktif == "non_tebu":
 
 
 # ==============================================================================
-# 2. LAHAN TEBU (PETA KELILING OPSIONAL + GOOGLE MAPS + UMUR TANAM)
+# 2. LAHAN TEBU (PETAKAN SATELIT + GOOGLE MAPS + UMUR TANAM)
 # ==============================================================================
 elif st.session_state.halaman_aktif == "tebu":
     with st.container(border=True):
@@ -649,8 +676,8 @@ elif st.session_state.halaman_aktif == "tebu":
                 f"<i>{x['catatan']}</i></div>"
             )
 
-        render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=440, popup_builder=popup_tebu)
-        st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama")
+        render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=450, popup_builder=popup_tebu)
+        st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama (petakan otomatis dari luas jika belum ada poligon)")
 
         if items:
             rows_t = []
