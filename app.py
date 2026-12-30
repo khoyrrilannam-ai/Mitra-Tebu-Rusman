@@ -76,15 +76,6 @@ TEMPLATE_JADWAL_TEBU = [
     ("Evaluasi Masak / Panen", 330),
 ]
 
-TEMPLATE_JADWAL_NON_TEBU = [
-    ("Bajak & Olah Tanah", -14),
-    ("Tanam Bibit", 0),
-    ("Pemupukan Awal", 14),
-    ("Pengendalian Gulma", 25),
-    ("Pengendalian Hama & Penyakit", 35),
-    ("Pemupukan Susulan", 45),
-]
-
 
 def url_google_maps(lat: float, lon: float) -> str:
     return f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
@@ -102,16 +93,15 @@ def info_umur_tanam(tgl_str: str, target_bulan: int = 11):
     return hari, bulan, tgl_panen.strftime("%Y-%m-%d")
 
 
-def buat_jadwal_default(tgl_str: str, mode: str = "tebu", target_bulan: int = 11):
+def buat_jadwal_default(tgl_str: str, target_bulan: int = 11):
     try:
         tgl_dasar = date.fromisoformat(str(tgl_str))
     except Exception:
         tgl_dasar = date.today()
 
-    tpl = list(TEMPLATE_JADWAL_TEBU if mode == "tebu" else TEMPLATE_JADWAL_NON_TEBU)
-    if mode == "tebu":
-        hari_panen = int(round(max(1, target_bulan) * 30.4375))
-        tpl[-1] = ("Evaluasi Masak / Panen", hari_panen)
+    tpl = list(TEMPLATE_JADWAL_TEBU)
+    hari_panen = int(round(max(1, target_bulan) * 30.4375))
+    tpl[-1] = ("Evaluasi Masak / Panen", hari_panen)
 
     jadwal = []
     for kegiatan, offset_hari in tpl:
@@ -126,7 +116,7 @@ def buat_jadwal_default(tgl_str: str, mode: str = "tebu", target_bulan: int = 11
     return jadwal
 
 
-def pastikan_jadwal_item(item: dict, mode: str = "tebu"):
+def pastikan_jadwal_item(item: dict):
     tgl_str = str(item.get("tanggal_tanam") or date.today().isoformat())
     target_bln = int(item.get("target_panen_bulan", 11))
     try:
@@ -136,7 +126,7 @@ def pastikan_jadwal_item(item: dict, mode: str = "tebu"):
 
     jadwal = item.get("jadwal_kegiatan")
     if not isinstance(jadwal, list) or not jadwal:
-        jadwal = buat_jadwal_default(tgl_dasar.isoformat(), mode=mode, target_bulan=target_bln)
+        jadwal = buat_jadwal_default(tgl_dasar.isoformat(), target_bulan=target_bln)
     else:
         for row in jadwal:
             offset = int(row.get("offset_hari", 0))
@@ -148,8 +138,8 @@ def pastikan_jadwal_item(item: dict, mode: str = "tebu"):
     return jadwal
 
 
-def ringkasan_jadwal_berikutnya(item: dict, mode: str = "tebu"):
-    jadwal = pastikan_jadwal_item(item, mode=mode)
+def ringkasan_jadwal_berikutnya(item: dict):
+    jadwal = pastikan_jadwal_item(item)
     hari_ini = date.today()
     belum = []
     for r in jadwal:
@@ -225,9 +215,7 @@ def muat_data_lokal():
             tebu = list(raw.get("lahan_tebu", []))
             non = list(raw.get("lahan_non_tebu", []))
             for x in tebu:
-                pastikan_jadwal_item(x, mode="tebu")
-            for x in non:
-                pastikan_jadwal_item(x, mode="non_tebu")
+                pastikan_jadwal_item(x)
             return tebu, non
         except Exception:
             pass
@@ -249,9 +237,7 @@ def muat_dari_drive():
             tebu = list(raw.get("lahan_tebu", []))
             non = list(raw.get("lahan_non_tebu", []))
             for x in tebu:
-                pastikan_jadwal_item(x, mode="tebu")
-            for x in non:
-                pastikan_jadwal_item(x, mode="non_tebu")
+                pastikan_jadwal_item(x)
             return tebu, non
     except Exception:
         pass
@@ -418,7 +404,6 @@ def render_tabel_non_tebu_cantik(items):
         maps_url = html.escape(url_google_maps(x["lat"], x["lon"]))
         catatan = x.get("catatan") or "-"
         catatan_html = "<span style='color:#8FA195;'>—</span>" if catatan == "-" else html.escape(catatan)
-        jadwal_label, _ = ringkasan_jadwal_berikutnya(x, mode="non_tebu")
         rows_html.append(
             "<tr>"
             f"<td style='color:#6B7F72;font-weight:700;'>{i}</td>"
@@ -428,7 +413,6 @@ def render_tabel_non_tebu_cantik(items):
             f"<td>{html.escape(x.get('lokasi', '-'))}</td>"
             f"<td><span class='pill-luas'>{float(x['luas_ha']):.2f} Ha</span></td>"
             f"<td>💧 {html.escape(x.get('sistem_air', '-'))}</td>"
-            f"<td><span class='pill-umur'>{html.escape(jadwal_label)}</span></td>"
             f"<td><a class='btn-maps-pill' href='{maps_url}' target='_blank'>📍 Buka Maps</a></td>"
             f"<td>{catatan_html}</td>"
             "</tr>"
@@ -437,7 +421,7 @@ def render_tabel_non_tebu_cantik(items):
         "<div class='lahan-table-wrap'><table class='lahan-table'>"
         "<thead><tr>"
         "<th>#</th><th>Nama Petak</th><th>Jenis Tanaman</th><th>Kategori</th>"
-        "<th>Lokasi</th><th>Luas</th><th>Sistem Air</th><th>Jadwal Berikutnya</th><th>Google Maps</th><th>Catatan</th>"
+        "<th>Lokasi</th><th>Luas</th><th>Sistem Air</th><th>Google Maps</th><th>Catatan</th>"
         "</tr></thead>"
         f"<tbody>{''.join(rows_html)}</tbody>"
         "</table></div>"
@@ -459,7 +443,7 @@ def render_tabel_tebu_cantik(items):
         maps_url = html.escape(url_google_maps(x["lat"], x["lon"]))
         catatan = x.get("catatan") or "-"
         catatan_html = "<span style='color:#8FA195;'>—</span>" if catatan == "-" else html.escape(catatan)
-        jadwal_label, _ = ringkasan_jadwal_berikutnya(x, mode="tebu")
+        jadwal_label, _ = ringkasan_jadwal_berikutnya(x)
         rank_panen = rank_map[i - 1]
         rows_html.append(
             "<tr>"
@@ -652,11 +636,16 @@ def render_kelola_lahan(items, state_key: str, mode: str):
     if not items:
         return
     names = [x["nama_blok"] for x in items]
-    with st.expander("✏️ Perbarui / 🗑️ Hapus Lahan & Jadwal Agronomi", expanded=False):
+    judul_exp = (
+        "✏️ Perbarui / 🗑️ Hapus Lahan & Jadwal Agronomi"
+        if mode == "tebu"
+        else "✏️ Perbarui / 🗑️ Hapus Lahan Tersimpan"
+    )
+    with st.expander(judul_exp, expanded=False):
         pilih = st.selectbox("Pilih Lahan", names, key=f"pilih_kelola_{mode}")
         idx = names.index(pilih)
         data = items[idx]
-        jadwal = pastikan_jadwal_item(data, mode=mode)
+        jadwal = pastikan_jadwal_item(data) if mode == "tebu" else []
 
         with st.form(f"form_edit_{mode}"):
             c1, c2 = st.columns(2)
@@ -683,11 +672,7 @@ def render_kelola_lahan(items, state_key: str, mode: str):
                 e_lokasi = c1.text_input("Lokasi / Desa", value=data.get("lokasi", "-"))
                 air_opts = ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"]
                 e_air = c2.selectbox("Sistem Air", air_opts, index=air_opts.index(data["sistem_air"]) if data.get("sistem_air") in air_opts else 0)
-                try:
-                    tgl_awal = date.fromisoformat(str(data.get("tanggal_tanam", date.today().isoformat())))
-                except Exception:
-                    tgl_awal = date.today()
-                e_tgl = c1.date_input("Tanggal Tanam", value=tgl_awal)
+                e_tgl = None
                 e_target = 11
 
             e_coord = st.text_input("Koordinat (lat, lon)", value=f"{data['lat']:.6f}, {data['lon']:.6f}")
@@ -695,33 +680,33 @@ def render_kelola_lahan(items, state_key: str, mode: str):
             e_poly = st.text_area("Titik Keliling (1 baris = lat, lon)", value=poly_awal, height=70)
             e_catatan = st.text_area("Catatan", value=data.get("catatan", "-"))
 
-            st.markdown("**📅 Jadwal Agronomi Petak (Bajak, Tanam, Pemupukan, Gulma, Hama, Panen)**")
-            regen_jadwal = st.checkbox("Sinkronkan ulang semua tanggal jadwal dari Tanggal Tanam & Offset baru", value=False)
-
             jadwal_baru = []
-            for j_idx, row in enumerate(jadwal):
-                jc1, jc2, jc3, jc4, jc5 = st.columns([2.6, 1.0, 1.5, 0.9, 2.0])
-                keg_val = jc1.text_input("Kegiatan", value=row.get("kegiatan", ""), key=f"keg_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
-                off_val = jc2.number_input("Offset", value=int(row.get("offset_hari", 0)), step=1, key=f"off_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
-                try:
-                    tgl_j_def = date.fromisoformat(str(row.get("tanggal")))
-                except Exception:
-                    tgl_j_def = e_tgl + timedelta(days=int(row.get("offset_hari", 0)))
-                if regen_jadwal:
-                    tgl_j_def = e_tgl + timedelta(days=int(off_val))
-                tgl_j_val = jc3.date_input("Tanggal", value=tgl_j_def, key=f"tglj_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
-                done_val = jc4.checkbox("Selesai", value=bool(row.get("selesai", False)), key=f"done_{mode}_{idx}_{j_idx}")
-                cat_j_val = jc5.text_input("Catatan", value=row.get("catatan", ""), placeholder="Catatan dosis/obat", key=f"catj_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
-                jadwal_baru.append({
-                    "kegiatan": keg_val.strip() or f"Kegiatan {j_idx+1}",
-                    "offset_hari": int(off_val),
-                    "tanggal": tgl_j_val.isoformat(),
-                    "selesai": bool(done_val),
-                    "catatan": cat_j_val.strip(),
-                })
+            if mode == "tebu":
+                st.markdown("**📅 Jadwal Agronomi Blok (Bajak, Tanam, Pemupukan, Gulma, Hama, Panen)**")
+                regen_jadwal = st.checkbox("Sinkronkan ulang semua tanggal jadwal dari Tanggal Tanam & Offset baru", value=False)
+                for j_idx, row in enumerate(jadwal):
+                    jc1, jc2, jc3, jc4, jc5 = st.columns([2.6, 1.0, 1.5, 0.9, 2.0])
+                    keg_val = jc1.text_input("Kegiatan", value=row.get("kegiatan", ""), key=f"keg_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
+                    off_val = jc2.number_input("Offset", value=int(row.get("offset_hari", 0)), step=1, key=f"off_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
+                    try:
+                        tgl_j_def = date.fromisoformat(str(row.get("tanggal")))
+                    except Exception:
+                        tgl_j_def = e_tgl + timedelta(days=int(row.get("offset_hari", 0)))
+                    if regen_jadwal:
+                        tgl_j_def = e_tgl + timedelta(days=int(off_val))
+                    tgl_j_val = jc3.date_input("Tanggal", value=tgl_j_def, key=f"tglj_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
+                    done_val = jc4.checkbox("Selesai", value=bool(row.get("selesai", False)), key=f"done_{mode}_{idx}_{j_idx}")
+                    cat_j_val = jc5.text_input("Catatan", value=row.get("catatan", ""), placeholder="Catatan dosis/obat", key=f"catj_{mode}_{idx}_{j_idx}", label_visibility="collapsed")
+                    jadwal_baru.append({
+                        "kegiatan": keg_val.strip() or f"Kegiatan {j_idx+1}",
+                        "offset_hari": int(off_val),
+                        "tanggal": tgl_j_val.isoformat(),
+                        "selesai": bool(done_val),
+                        "catatan": cat_j_val.strip(),
+                    })
 
             c_upd, c_del = st.columns(2)
-            upd = c_upd.form_submit_button("💾 Perbarui Data & Jadwal", type="primary", use_container_width=True)
+            upd = c_upd.form_submit_button("💾 Perbarui Data", type="primary", use_container_width=True)
             hapus = c_del.form_submit_button("🗑️ Hapus Lahan Ini", use_container_width=True)
 
             if upd:
@@ -735,14 +720,14 @@ def render_kelola_lahan(items, state_key: str, mode: str):
                     data["lat"], data["lon"] = parsed_c
                     data["poligon"] = parsed_p
                     data["catatan"] = e_catatan.strip() or "-"
-                    data["tanggal_tanam"] = e_tgl.isoformat()
-                    data["jadwal_kegiatan"] = jadwal_baru
                     if mode == "tebu":
                         data["petani"] = e_petani.strip() or "-"
                         data["varietas"] = e_var.strip() or "RGM 1010"
                         data["tipe"] = e_tipe
                         data["status_lahan"] = e_status
+                        data["tanggal_tanam"] = e_tgl.isoformat()
                         data["target_panen_bulan"] = int(e_target)
+                        data["jadwal_kegiatan"] = jadwal_baru
                     else:
                         data["jenis_tanaman"] = e_tanaman.strip() or "-"
                         data["kategori"] = e_kat
@@ -751,7 +736,7 @@ def render_kelola_lahan(items, state_key: str, mode: str):
 
                     st.session_state[state_key] = items
                     simpan_data_persisten(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
-                    st.success("Data lahan & jadwal diperbarui.")
+                    st.success("Data lahan diperbarui.")
                     st.rerun()
 
             if hapus:
@@ -762,14 +747,14 @@ def render_kelola_lahan(items, state_key: str, mode: str):
                 st.rerun()
 
 
-def render_jadwal_semua_petak(items, mode: str):
+def render_jadwal_semua_tebu(items):
     if not items:
         return
-    with st.expander("📅 Jadwal Agronomi Semua Petak (Bajak, Tanam, Pupuk, Gulma, Hama, Panen)", expanded=False):
+    with st.expander("📅 Jadwal Agronomi Semua Blok Tebu (Bajak, Tanam, Pupuk, Gulma, Hama, Panen)", expanded=False):
         rows = []
         hari_ini = date.today()
         for x in items:
-            jadwal = pastikan_jadwal_item(x, mode=mode)
+            jadwal = pastikan_jadwal_item(x)
             for j in jadwal:
                 try:
                     tgl_j = date.fromisoformat(str(j.get("tanggal")))
@@ -785,7 +770,7 @@ def render_jadwal_semua_petak(items, mode: str):
                 else:
                     status_j = f"⏳ Terjadwal (H-{selisih})"
                 rows.append({
-                    "Petak / Blok": x["nama_blok"],
+                    "Blok": x["nama_blok"],
                     "Kegiatan": j.get("kegiatan", "-"),
                     "Tanggal": j.get("tanggal", "-"),
                     "Status": status_j,
@@ -844,9 +829,7 @@ def render_panel_drive_dan_reset(key_prefix: str):
                 tebu_baru = list(raw.get("lahan_tebu", []))
                 non_baru = list(raw.get("lahan_non_tebu", []))
                 for x in tebu_baru:
-                    pastikan_jadwal_item(x, mode="tebu")
-                for x in non_baru:
-                    pastikan_jadwal_item(x, mode="non_tebu")
+                    pastikan_jadwal_item(x)
                 st.session_state.lahan_tebu = tebu_baru
                 st.session_state.lahan_non_tebu = non_baru
                 simpan_data_persisten(tebu_baru, non_baru)
@@ -861,7 +844,6 @@ if "riwayat" not in st.session_state:
     st.session_state.riwayat = []
 if "tampil_semua_pos" not in st.session_state:
     st.session_state.tampil_semua_pos = True
-# Default ke tab penyambutan ("beranda") agar halaman depan tidak langsung buka peta/form
 if "halaman_aktif" not in st.session_state:
     st.session_state.halaman_aktif = "beranda"
 if "sub_kalkulator" not in st.session_state:
@@ -924,7 +906,6 @@ st.markdown(
             font-size: 0.92rem; font-weight: 800; color: #F7CE46;
         }}
 
-        /* Kartu Penyambutan Kreatif */
         .welcome-banner {{
             background:
                 radial-gradient(circle at 90% 15%, rgba(247, 206, 70, 0.26), transparent 42%),
@@ -1049,7 +1030,7 @@ st.markdown(
             width: 100%;
             border-collapse: collapse;
             font-size: 0.87rem;
-            min-width: 820px;
+            min-width: 780px;
         }}
         .lahan-table thead th {{
             background: linear-gradient(180deg, #E8F3E6 0%, #DCEBD9 100%);
@@ -1139,7 +1120,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ================= HEADER & BAR NAVIGASI (BERANDA + 3 MENU UTAMA) =================
+# ================= HEADER & BAR NAVIGASI =================
 st.markdown(
     f"""
     <div class="tebu-hero">
@@ -1147,7 +1128,7 @@ st.markdown(
             <div class="tebu-hero-icon">🌾</div>
             <div>
                 <h1 class="tebu-hero-title">Mitra Tebu Rusman</h1>
-                <p class="tebu-hero-sub">Sistem pemetaan lahan, jadwal agronomi, &amp; kalkulator kemitraan tebu</p>
+                <p class="tebu-hero-sub">Sistem pemetaan lahan, jadwal agronomi tebu, &amp; kalkulator kemitraan</p>
             </div>
         </div>
         <div class="tebu-slogan">🌿 Mitra Mandiri Rusman</div>
@@ -1189,7 +1170,7 @@ if st.session_state.halaman_aktif == "beranda":
             <div class="welcome-chip">✨ {"Google Drive Sync Aktif" if drive_aktif else "Mode Lokal / Siap Sync Drive"} · {date.today().strftime("%d %B %Y")}</div>
             <h2 class="welcome-title">Selamat Datang di Ruang Kerja Mitra Tebu Rusman</h2>
             <p class="welcome-desc">
-                Pantau batas petak satelit, urutan panen otomatis, jadwal bajak–pupuk–gulma–hama,
+                Pantau batas petak satelit, urutan panen otomatis, jadwal agronomi blok tebu,
                 hingga slip bagi hasil kemitraan dalam satu tempat. Pilih salah satu menu utama di bawah untuk mulai.
             </p>
             <div class="welcome-stats">
@@ -1218,7 +1199,7 @@ if st.session_state.halaman_aktif == "beranda":
             <div class="menu-card">
                 <div class="menu-card-badge">MENU 01 · PETAK PRIBADI</div>
                 <h3 class="menu-card-title">🌱 Lahan Pribadi Non Tebu</h3>
-                <p class="menu-card-text">Kelola kebun kelapa, hortikultura, dan tanaman pangan dengan peta satelit, badge kategori, dan jadwal tanam.</p>
+                <p class="menu-card-text">Kelola kebun kelapa, hortikultura, dan tanaman pangan dengan peta satelit, badge kategori, dan tautan Google Maps.</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1271,7 +1252,7 @@ if st.session_state.halaman_aktif == "beranda":
 
 
 # ==============================================================================
-# 1. LAHAN PRIBADI NON TEBU
+# 1. LAHAN PRIBADI NON TEBU (TANPA JADWAL AGRONOMI)
 # ==============================================================================
 elif st.session_state.halaman_aktif == "non_tebu":
     with st.container(border=True):
@@ -1288,20 +1269,17 @@ elif st.session_state.halaman_aktif == "non_tebu":
         if items:
             def popup_non_tebu(x):
                 gmaps = url_google_maps(x["lat"], x["lon"])
-                jadwal_lbl, _ = ringkasan_jadwal_berikutnya(x, mode="non_tebu")
                 return (
                     f"<div style='font-family:sans-serif;font-size:12px;'>"
                     f"<b>{x['nama_blok']}</b><br>Tanaman: {x['jenis_tanaman']}<br>"
                     f"Kategori: {x['kategori']}<br>Lokasi: {x['lokasi']}<br>"
                     f"Luas: {x['luas_ha']} Ha | Air: {x['sistem_air']}<br>"
-                    f"Jadwal: {jadwal_lbl}<br>"
                     f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
                     f"<i>{x['catatan']}</i></div>"
                 )
 
             render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=430, popup_builder=popup_non_tebu, is_tebu=False)
             render_tabel_non_tebu_cantik(items)
-            render_jadwal_semua_petak(items, mode="non_tebu")
             render_kelola_lahan(items, "lahan_non_tebu", "non_tebu")
         else:
             st.info("Belum ada data lahan pribadi non tebu. Klik '➕ Tambah Lahan Pribadi Non Tebu' di bawah untuk menambahkan.")
@@ -1318,10 +1296,9 @@ elif st.session_state.halaman_aktif == "non_tebu":
                 f_tanaman = c2.text_input("Jenis Tanaman", placeholder="Contoh: Pakcoy, Tomat, Kelapa")
                 f_kategori = c1.selectbox("Kategori", list(WARNA_STATUS_NON_TEBU.keys()))
                 f_lokasi = c2.text_input("Lokasi / Desa", value="Lampung")
-                f_tgl = c1.date_input("Tanggal Tanam", value=date.today())
-                f_luas = c2.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
-                f_air = c1.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
-                f_coord = c2.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
+                f_luas = c1.number_input("Luas (Ha)", min_value=0.01, value=float(st.session_state.get("luas_draft_nt", 0.5)), step=0.05)
+                f_air = c2.selectbox("Sistem Air", ["Tadah Hujan", "Mulsa & Drip", "Sumur Bor", "Penyiraman Manual"])
+                f_coord = c1.text_input("Koordinat Google Maps (lat, lon)", value=st.session_state.get("coord_txt_nt", "-5.450000, 105.270000"))
                 f_poly_txt = st.text_area("Titik Keliling Opsional (1 baris = lat, lon)", value=st.session_state.get("poly_txt_nt", ""), height=80)
                 f_catatan = st.text_area("Catatan Kondisi Lahan")
 
@@ -1336,20 +1313,17 @@ elif st.session_state.halaman_aktif == "non_tebu":
                         st.error("Isi Koordinat Google Maps yang valid (lat, lon).")
                     else:
                         lat, lon = centroid_poligon(parsed_p) if (parsed_p and parsed_c is None) else parsed_c
-                        tgl_iso = f_tgl.isoformat()
                         items.append({
                             "nama_blok": f_blok.strip(),
                             "jenis_tanaman": f_tanaman.strip(),
                             "kategori": f_kategori,
                             "lokasi": f_lokasi.strip() or "-",
-                            "tanggal_tanam": tgl_iso,
                             "luas_ha": f_luas,
                             "sistem_air": f_air,
                             "lat": lat,
                             "lon": lon,
                             "poligon": parsed_p,
                             "catatan": f_catatan.strip() or "-",
-                            "jadwal_kegiatan": buat_jadwal_default(tgl_iso, mode="non_tebu"),
                         })
                         for k in ("coord_txt_nt", "poly_txt_nt", "luas_draft_nt", "draft_poly_nt"):
                             st.session_state.pop(k, None)
@@ -1359,7 +1333,7 @@ elif st.session_state.halaman_aktif == "non_tebu":
 
 
 # ==============================================================================
-# 2. LAHAN TEBU (PETAKAN SATELIT + GOOGLE MAPS + UMUR TANAM + PRIORITAS PANEN)
+# 2. LAHAN TEBU (PETAKAN SATELIT + GOOGLE MAPS + UMUR TANAM + JADWAL AGRONOMI)
 # ==============================================================================
 elif st.session_state.halaman_aktif == "tebu":
     with st.container(border=True):
@@ -1396,7 +1370,7 @@ elif st.session_state.halaman_aktif == "tebu":
                 info_t = status_efektif_tebu(x)
                 hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
                 gmaps = url_google_maps(x["lat"], x["lon"])
-                jadwal_lbl, _ = ringkasan_jadwal_berikutnya(x, mode="tebu")
+                jadwal_lbl, _ = ringkasan_jadwal_berikutnya(x)
                 return (
                     f"<div style='font-family:sans-serif;font-size:12px;'>"
                     f"<b>{x['nama_blok']}</b><br>Petani: {x['petani']}<br>"
@@ -1412,7 +1386,7 @@ elif st.session_state.halaman_aktif == "tebu":
             render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=450, popup_builder=popup_tebu, is_tebu=True)
             st.caption("Warna otomatis: 🟢 PC | 🔵 RC | 🟨 Mendekati Panen (≤ 30 hr) | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama")
             render_tabel_tebu_cantik(items)
-            render_jadwal_semua_petak(items, mode="tebu")
+            render_jadwal_semua_tebu(items)
 
             pilih_map = st.selectbox("Buka Cepat Lokasi Blok di Google Maps", [x["nama_blok"] for x in items], key="gmaps_quick_tebu")
             target_m = next((x for x in items if x["nama_blok"] == pilih_map), None)
@@ -1474,7 +1448,7 @@ elif st.session_state.halaman_aktif == "tebu":
                             "lon": lon,
                             "poligon": parsed_p,
                             "catatan": f_catatan.strip() or "-",
-                            "jadwal_kegiatan": buat_jadwal_default(tgl_iso, mode="tebu", target_bulan=int(f_target_bln)),
+                            "jadwal_kegiatan": buat_jadwal_default(tgl_iso, target_bulan=int(f_target_bln)),
                         })
                         for k in ("coord_txt_tebu", "poly_txt_tebu", "luas_draft_tebu", "draft_poly_tebu"):
                             st.session_state.pop(k, None)
