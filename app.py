@@ -58,67 +58,8 @@ HEX_STATUS_NON_TEBU = {
     "Perlu Perawatan": "#C62828",
 }
 
-DEFAULT_LAHAN_TEBU = [
-    {
-        "nama_blok": "Blok A1 - Bandar Agung",
-        "petani": "Bapak Slamet",
-        "varietas": "RGM 1010",
-        "tipe": "PC (Plant Cane)",
-        "status_lahan": "PC (Plant Cane)",
-        "tanggal_tanam": "2026-03-15",
-        "target_panen_bulan": 11,
-        "luas_ha": 2.5,
-        "ph_tanah": 6.2,
-        "drainase": "Baik",
-        "irigasi": "Tadah Hujan",
-        "lat": -4.8765,
-        "lon": 105.2345,
-        "poligon": [
-            [-4.8758, 105.2338],
-            [-4.8758, 105.2354],
-            [-4.8772, 105.2353],
-            [-4.8771, 105.2337],
-        ],
-        "catatan": "Pemupukan susulan 1 selesai, pertumbuhan vegetatif seragam.",
-    },
-    {
-        "nama_blok": "Blok B2 - Terusan Nunyai",
-        "petani": "Bapak Hendra",
-        "varietas": "RGM 1010",
-        "tipe": "RC (Ratoon Cane)",
-        "status_lahan": "RC (Ratoon Cane)",
-        "tanggal_tanam": "2026-01-10",
-        "target_panen_bulan": 10,
-        "luas_ha": 1.75,
-        "ph_tanah": 5.9,
-        "drainase": "Sedang",
-        "irigasi": "Sumur Bor",
-        "lat": -4.8842,
-        "lon": 105.2468,
-        "poligon": [],
-        "catatan": "Ratoon ke-1, sedang persiapan klentek dan pengendalian gulma.",
-    },
-]
-
-DEFAULT_LAHAN_NON_TEBU = [
-    {
-        "nama_blok": "Petak Kebun Pribadi 1",
-        "jenis_tanaman": "Tomat & Cabai",
-        "kategori": "Hortikultura / Sayur",
-        "lokasi": "Lampung Selatan",
-        "luas_ha": 0.45,
-        "sistem_air": "Mulsa & Drip",
-        "lat": -5.4500,
-        "lon": 105.2700,
-        "poligon": [
-            [-5.4496, 105.2695],
-            [-5.4496, 105.2705],
-            [-5.4504, 105.2705],
-            [-5.4504, 105.2695],
-        ],
-        "catatan": "Bedengan rapi, rotasi tanaman terjaga.",
-    },
-]
+DEFAULT_LAHAN_TEBU = []
+DEFAULT_LAHAN_NON_TEBU = []
 
 
 def url_google_maps(lat: float, lon: float) -> str:
@@ -141,12 +82,12 @@ def muat_data_awal():
     if DATA_FILE.exists():
         try:
             raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-            tebu = raw.get("lahan_tebu") or DEFAULT_LAHAN_TEBU
-            non_tebu = raw.get("lahan_non_tebu") or DEFAULT_LAHAN_NON_TEBU
-            return tebu, non_tebu
+            tebu = raw.get("lahan_tebu", [])
+            non_tebu = raw.get("lahan_non_tebu", [])
+            return list(tebu), list(non_tebu)
         except Exception:
             pass
-    return [dict(x) for x in DEFAULT_LAHAN_TEBU], [dict(x) for x in DEFAULT_LAHAN_NON_TEBU]
+    return [], []
 
 
 def simpan_data_persisten(lahan_tebu, lahan_non_tebu):
@@ -251,7 +192,6 @@ def render_peta_keliling(items, hex_map, marker_map, key_suffix, height=440, pop
     zoom_awal = 17 if target else 15
 
     peta = folium.Map(location=[default_lat, default_lon], zoom_start=zoom_awal, tiles=None)
-    # Satelit default di urutan pertama
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri Satellite",
@@ -560,20 +500,20 @@ if st.session_state.halaman_aktif == "non_tebu":
         m2.metric("Total Luasan", f"{total_luas:.2f} Ha")
         m3.metric("Jenis Tanaman", ", ".join(jenis_unik[:2]) if jenis_unik else "-")
 
-        def popup_non_tebu(x):
-            gmaps = url_google_maps(x["lat"], x["lon"])
-            return (
-                f"<div style='font-family:sans-serif;font-size:12px;'>"
-                f"<b>{x['nama_blok']}</b><br>Tanaman: {x['jenis_tanaman']}<br>"
-                f"Kategori: {x['kategori']}<br>Lokasi: {x['lokasi']}<br>"
-                f"Luas: {x['luas_ha']} Ha | Air: {x['sistem_air']}<br>"
-                f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
-                f"<i>{x['catatan']}</i></div>"
-            )
-
-        render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=430, popup_builder=popup_non_tebu)
-
         if items:
+            def popup_non_tebu(x):
+                gmaps = url_google_maps(x["lat"], x["lon"])
+                return (
+                    f"<div style='font-family:sans-serif;font-size:12px;'>"
+                    f"<b>{x['nama_blok']}</b><br>Tanaman: {x['jenis_tanaman']}<br>"
+                    f"Kategori: {x['kategori']}<br>Lokasi: {x['lokasi']}<br>"
+                    f"Luas: {x['luas_ha']} Ha | Air: {x['sistem_air']}<br>"
+                    f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
+                    f"<i>{x['catatan']}</i></div>"
+                )
+
+            render_peta_keliling(items, HEX_STATUS_NON_TEBU, WARNA_STATUS_NON_TEBU, "non_tebu_main", height=430, popup_builder=popup_non_tebu)
+
             df_nt = pd.DataFrame(
                 [
                     {
@@ -595,6 +535,8 @@ if st.session_state.halaman_aktif == "non_tebu":
                 hide_index=True,
                 column_config={"Google Maps": st.column_config.LinkColumn("Google Maps", display_text="Buka Maps")},
             )
+        else:
+            st.info("Belum ada data lahan pribadi non tebu. Tambahkan petak baru di form di bawah.")
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
@@ -663,23 +605,23 @@ elif st.session_state.halaman_aktif == "tebu":
         m2.metric("Total Luas Tebu", f"{total_luas:.2f} Ha")
         m3.metric("Mendekati / Siap Panen", f"{siap_panen} Blok")
 
-        def popup_tebu(x):
-            hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
-            gmaps = url_google_maps(x["lat"], x["lon"])
-            return (
-                f"<div style='font-family:sans-serif;font-size:12px;'>"
-                f"<b>{x['nama_blok']}</b><br>Petani: {x['petani']}<br>"
-                f"Varietas: {x['varietas']} ({x['tipe']})<br>"
-                f"Umur Tanam: {bln:.1f} bln ({hari} hr) | Est. Panen: {est_panen}<br>"
-                f"Luas: {x['luas_ha']} Ha | pH: {x['ph_tanah']}<br>"
-                f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
-                f"<i>{x['catatan']}</i></div>"
-            )
-
-        render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=450, popup_builder=popup_tebu)
-        st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama (petakan otomatis dari luas jika belum ada poligon)")
-
         if items:
+            def popup_tebu(x):
+                hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
+                gmaps = url_google_maps(x["lat"], x["lon"])
+                return (
+                    f"<div style='font-family:sans-serif;font-size:12px;'>"
+                    f"<b>{x['nama_blok']}</b><br>Petani: {x['petani']}<br>"
+                    f"Varietas: {x['varietas']} ({x['tipe']})<br>"
+                    f"Umur Tanam: {bln:.1f} bln ({hari} hr) | Est. Panen: {est_panen}<br>"
+                    f"Luas: {x['luas_ha']} Ha | pH: {x['ph_tanah']}<br>"
+                    f"<a href='{gmaps}' target='_blank'>Buka di Google Maps</a><br>"
+                    f"<i>{x['catatan']}</i></div>"
+                )
+
+            render_peta_keliling(items, HEX_STATUS_TEBU, WARNA_STATUS_TEBU, "tebu_main", height=450, popup_builder=popup_tebu)
+            st.caption("Warna: 🟢 PC | 🔵 RC | 🟠 Siap Panen | 🔴 Perlu Perawatan / Hama (petakan otomatis dari luas jika belum ada poligon)")
+
             rows_t = []
             for x in items:
                 hari, bln, est_panen = info_umur_tanam(x.get("tanggal_tanam", ""), int(x.get("target_panen_bulan", 11)))
@@ -707,6 +649,8 @@ elif st.session_state.halaman_aktif == "tebu":
             target_m = next((x for x in items if x["nama_blok"] == pilih_map), None)
             if target_m:
                 st.link_button("📍 Buka di Google Maps", url_google_maps(target_m["lat"], target_m["lon"]))
+        else:
+            st.info("Belum ada data blok tebu. Tambahkan blok baru di form di bawah.")
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Blok Tebu Baru</div>', unsafe_allow_html=True)
