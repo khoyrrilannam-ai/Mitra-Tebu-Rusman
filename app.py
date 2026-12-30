@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 import folium
+from folium.plugins import Geocoder
 from streamlit_folium import st_folium
 
 from bagi_hasil_tebu import (
@@ -974,7 +975,7 @@ if st.session_state.menu_aktif in ("kalkulator", "ringkasan"):
 
 
 # ==============================================================================
-# HALAMAN 3: PETA KEBUN (GIS + POLIGON KELILING LAHAN)
+# HALAMAN 3: PETA KEBUN (GIS + POLIGON KELILING LAHAN + PENCARIAN)
 # ==============================================================================
 elif st.session_state.menu_aktif == "peta":
     with st.container(border=True):
@@ -1000,6 +1001,13 @@ elif st.session_state.menu_aktif == "peta":
         ).add_to(peta)
         folium.TileLayer("OpenStreetMap", name="Peta Jalan").add_to(peta)
         folium.LayerControl().add_to(peta)
+
+        Geocoder(
+            collapsed=False,
+            position="topright",
+            add_marker=True,
+            placeholder="Cari desa / kecamatan / jalan...",
+        ).add_to(peta)
 
         bounds = []
         for lahan in st.session_state.daftar_lahan:
@@ -1085,24 +1093,63 @@ elif st.session_state.menu_aktif == "lahan":
         with st.expander("🖱️ Opsional: Kumpulkan Titik Keliling dengan Klik di Peta"):
             if "draft_poligon" not in st.session_state:
                 st.session_state.draft_poligon = []
+            if "peta_center" not in st.session_state:
+                base = st.session_state.daftar_lahan[0] if st.session_state.daftar_lahan else {"lat": -4.8765, "lon": 105.2345}
+                st.session_state.peta_center = [base["lat"], base["lon"]]
+            if "peta_zoom" not in st.session_state:
+                st.session_state.peta_zoom = 14
 
-            center_lat = st.session_state.daftar_lahan[0]["lat"] if st.session_state.daftar_lahan else -4.8765
-            center_lon = st.session_state.daftar_lahan[0]["lon"] if st.session_state.daftar_lahan else 105.2345
-            peta_pilih = folium.Map(location=[center_lat, center_lon], zoom_start=14, tiles=None)
+            loncat_col, btn_col = st.columns([3.2, 1])
+            loncat_teks = loncat_col.text_input(
+                "Loncat ke Koordinat (opsional, tempel 'lat, lon' dari Google Maps)",
+                placeholder="Contoh: -5.382145, 105.254312",
+                key="inp_loncat_coord",
+            )
+            if btn_col.button("🎯 Geser Peta", use_container_width=True):
+                parsed_jump = parse_koordinat_petak(loncat_teks)
+                if parsed_jump is None:
+                    st.warning("Format tidak valid. Gunakan: -5.382145, 105.254312")
+                else:
+                    st.session_state.peta_center = [parsed_jump[0], parsed_jump[1]]
+                    st.session_state.peta_zoom = 16
+                    st.rerun()
+
+            center_lat, center_lon = st.session_state.peta_center
+            peta_pilih = folium.Map(
+                location=[center_lat, center_lon],
+                zoom_start=st.session_state.peta_zoom,
+                tiles=None,
+            )
             folium.TileLayer(
                 tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 attr="Esri",
                 name="Peta Satelit",
             ).add_to(peta_pilih)
+            folium.TileLayer("OpenStreetMap", name="Peta Jalan").add_to(peta_pilih)
+            folium.LayerControl().add_to(peta_pilih)
+
+            Geocoder(
+                collapsed=False,
+                position="topright",
+                add_marker=False,
+                placeholder="Cari desa / kecamatan / jalan...",
+            ).add_to(peta_pilih)
 
             for idx, pt in enumerate(st.session_state.draft_poligon, start=1):
-                folium.CircleMarker(location=pt, radius=6, color="#F6C834", fill=True, fill_opacity=1, tooltip=f"Titik {idx}").add_to(peta_pilih)
+                folium.CircleMarker(
+                    location=pt,
+                    radius=6,
+                    color="#F6C834",
+                    fill=True,
+                    fill_opacity=1,
+                    tooltip=f"Titik {idx}",
+                ).add_to(peta_pilih)
             if len(st.session_state.draft_poligon) >= 2:
                 folium.PolyLine(st.session_state.draft_poligon, color="#F6C834", weight=3).add_to(peta_pilih)
             if len(st.session_state.draft_poligon) >= 3:
                 folium.Polygon(st.session_state.draft_poligon, color="#2A7933", fill=True, fill_opacity=0.25).add_to(peta_pilih)
 
-            klik_data = st_folium(peta_pilih, width=None, height=340, use_container_width=True, key="peta_pilih_poly")
+            klik_data = st_folium(peta_pilih, width=None, height=360, use_container_width=True, key="peta_pilih_poly")
             if klik_data and klik_data.get("last_clicked"):
                 pt_baru = [round(klik_data["last_clicked"]["lat"], 6), round(klik_data["last_clicked"]["lng"], 6)]
                 if not st.session_state.draft_poligon or st.session_state.draft_poligon[-1] != pt_baru:
