@@ -334,6 +334,16 @@ def render_picker_poligon(prefix_key, default_center, items_ref):
         st.rerun()
 
 
+def render_panel_reset_data(key_prefix: str):
+    with st.expander("⚠️ Reset Data"):
+        st.caption("Menghapus seluruh data Lahan Tebu dan Lahan Pribadi Non Tebu (di sesi & file JSON).")
+        if st.button("Kosongkan Semua Data Lahan", type="secondary", key=f"btn_reset_{key_prefix}"):
+            st.session_state.lahan_tebu = []
+            st.session_state.lahan_non_tebu = []
+            simpan_data_persisten([], [])
+            st.rerun()
+
+
 # ================= INISIALISASI STATE =================
 if "riwayat" not in st.session_state:
     st.session_state.riwayat = []
@@ -538,6 +548,8 @@ if st.session_state.halaman_aktif == "non_tebu":
         else:
             st.info("Belum ada data lahan pribadi non tebu. Tambahkan petak baru di form di bawah.")
 
+        render_panel_reset_data("non_tebu")
+
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Lahan Pribadi Non Tebu</div>', unsafe_allow_html=True)
         with st.expander("🖱️ Opsional: Preview / Ambil Titik di Peta"):
@@ -651,6 +663,8 @@ elif st.session_state.halaman_aktif == "tebu":
                 st.link_button("📍 Buka di Google Maps", url_google_maps(target_m["lat"], target_m["lon"]))
         else:
             st.info("Belum ada data blok tebu. Tambahkan blok baru di form di bawah.")
+
+        render_panel_reset_data("tebu")
 
         st.divider()
         st.markdown('<div class="sub-title-bar">➕ Tambah Blok Tebu Baru</div>', unsafe_allow_html=True)
