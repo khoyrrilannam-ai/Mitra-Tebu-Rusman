@@ -1,5 +1,6 @@
 from datetime import datetime
 import io
+import math
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -49,6 +50,12 @@ if "daftar_lahan" not in st.session_state:
             "irigasi": "Tadah Hujan",
             "lat": -4.8765,
             "lon": 105.2345,
+            "poligon": [
+                [-4.8758, 105.2338],
+                [-4.8758, 105.2354],
+                [-4.8772, 105.2353],
+                [-4.8771, 105.2337],
+            ],
             "catatan": "Pemupukan susulan 1 selesai, pertumbuhan vegetatif seragam.",
         },
         {
@@ -63,6 +70,12 @@ if "daftar_lahan" not in st.session_state:
             "irigasi": "Sumur Bor",
             "lat": -4.8842,
             "lon": 105.2468,
+            "poligon": [
+                [-4.8836, 105.2460],
+                [-4.8837, 105.2476],
+                [-4.8849, 105.2475],
+                [-4.8848, 105.2461],
+            ],
             "catatan": "Ratoon ke-1, sedang persiapan klentek dan pengendalian gulma.",
         },
     ]
@@ -72,6 +85,13 @@ WARNA_STATUS = {
     "RC (Ratoon Cane)": "blue",
     "Siap Panen": "orange",
     "Perlu Perawatan / Hama": "red",
+}
+
+HEX_STATUS = {
+    "PC (Plant Cane)": "#2A7933",
+    "RC (Ratoon Cane)": "#1D6FD6",
+    "Siap Panen": "#E08A00",
+    "Perlu Perawatan / Hama": "#C92A2A",
 }
 
 
@@ -87,6 +107,48 @@ def parse_koordinat_petak(teks: str):
         return None
     if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         return None
+    return lat, lon
+
+
+def parse_poligon_keliling(teks: str):
+    """Membaca banyak baris 'lat, lon' menjadi list [[lat, lon], ...]."""
+    if not teks:
+        return []
+    pts = []
+    for baris in teks.splitlines():
+        baris = baris.strip()
+        if not baris:
+            continue
+        parsed = parse_koordinat_petak(baris)
+        if parsed is None:
+            return None
+        pts.append([parsed[0], parsed[1]])
+    return pts
+
+
+def hitung_luas_poligon_ha(pts) -> float:
+    """Estimasi luas poligon (hektare) dengan proyeksi lokal meter + Shoelace."""
+    if not pts or len(pts) < 3:
+        return 0.0
+    lat0 = sum(p[0] for p in pts) / len(pts)
+    rad = math.radians(lat0)
+    m_per_deg_lat = 111_132.92 - 559.82 * math.cos(2 * rad) + 1.175 * math.cos(4 * rad)
+    m_per_deg_lon = 111_412.84 * math.cos(rad) - 93.5 * math.cos(3 * rad)
+
+    coords = [((p[1] - pts[0][1]) * m_per_deg_lon, (p[0] - pts[0][0]) * m_per_deg_lat) for p in pts]
+    area2 = 0.0
+    n = len(coords)
+    for i in range(n):
+        x1, y1 = coords[i]
+        x2, y2 = coords[(i + 1) % n]
+        area2 += x1 * y2 - x2 * y1
+    luas_m2 = abs(area2) * 0.5
+    return luas_m2 / 10_000.0
+
+
+def centroid_poligon(pts):
+    lat = sum(p[0] for p in pts) / len(pts)
+    lon = sum(p[1] for p in pts) / len(pts)
     return lat, lon
 
 
@@ -912,11 +974,11 @@ if st.session_state.menu_aktif in ("kalkulator", "ringkasan"):
 
 
 # ==============================================================================
-# HALAMAN 3: PETA KEBUN (GIS)
+# HALAMAN 3: PETA KEBUN (GIS + POLIGON KELILING LAHAN)
 # ==============================================================================
 elif st.session_state.menu_aktif == "peta":
     with st.container(border=True):
-        st.markdown('<div class="card-title-bar">🗺️ Peta Sebaran Kebun Mitra</div>', unsafe_allow_html=True)
+        st.markdown('<div class="card-title-bar">🗺️ Peta Keliling &amp; Sebaran Kebun Mitra</div>', unsafe_allow_html=True)
 
         total_luas = sum(l["luas_ha"] for l in st.session_state.daftar_lahan)
         k1, k2, k3 = st.columns(3)
@@ -930,7 +992,7 @@ elif st.session_state.menu_aktif == "peta":
         center_lat = st.session_state.daftar_lahan[0]["lat"] if st.session_state.daftar_lahan else -4.8765
         center_lon = st.session_state.daftar_lahan[0]["lon"] if st.session_state.daftar_lahan else 105.2345
 
-        peta = folium.Map(location=[center_lat, center_lon], zoom_start=13, tiles=None)
+        peta = folium.Map(location=[center_lat, center_lon], zoom_start=14, tiles=None)
         folium.TileLayer(
             tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
             attr="Esri",
@@ -939,28 +1001,53 @@ elif st.session_state.menu_aktif == "peta":
         folium.TileLayer("OpenStreetMap", name="Peta Jalan").add_to(peta)
         folium.LayerControl().add_to(peta)
 
+        bounds = []
         for lahan in st.session_state.daftar_lahan:
+            warna_hex = HEX_STATUS.get(lahan["status_lahan"], "#2A7933")
+            poligon = lahan.get("poligon") or []
+            luas_poly = hitung_luas_poligon_ha(poligon)
+
             popup_html = f"""
             <div style="font-family:sans-serif; font-size:12px;">
                 <b>{lahan['nama_blok']}</b><br>
                 Petani: {lahan['petani']}<br>
                 Varietas: {lahan['varietas']} ({lahan['tipe']})<br>
                 Status: {lahan['status_lahan']}<br>
-                Luas: {lahan['luas_ha']} Ha<br>
-                Koordinat Petak Lahan: {lahan['lat']:.6f}, {lahan['lon']:.6f}<br>
+                Luas Tercatat: {lahan['luas_ha']} Ha"
+                {f"<br>Estimasi Keliling: {luas_poly:.2f} Ha" if luas_poly > 0 else ""}
+                <br>Koordinat Pusat: {lahan['lat']:.6f}, {lahan['lon']:.6f}<br>
                 pH Tanah: {lahan['ph_tanah']} | Drainase: {lahan['drainase']}<br>
                 <i>{lahan['catatan']}</i>
             </div>
             """
+
+            if len(poligon) >= 3:
+                folium.Polygon(
+                    locations=poligon,
+                    color=warna_hex,
+                    weight=3,
+                    fill=True,
+                    fill_color=warna_hex,
+                    fill_opacity=0.28,
+                    popup=folium.Popup(popup_html, max_width=300),
+                    tooltip=f"{lahan['nama_blok']} ({lahan['luas_ha']} Ha)",
+                ).add_to(peta)
+                bounds.extend(poligon)
+            else:
+                bounds.append([lahan["lat"], lahan["lon"]])
+
             folium.Marker(
                 location=[lahan["lat"], lahan["lon"]],
-                popup=folium.Popup(popup_html, max_width=290),
+                popup=folium.Popup(popup_html, max_width=300),
                 tooltip=f"{lahan['nama_blok']} ({lahan['luas_ha']} Ha)",
                 icon=folium.Icon(color=WARNA_STATUS.get(lahan["status_lahan"], "green"), icon="leaf"),
             ).add_to(peta)
 
-        st_folium(peta, width=None, height=500, use_container_width=True)
-        st.caption("Keterangan pin: 🟢 Hijau = Plant Cane (PC) | 🔵 Biru = Ratoon Cane (RC) | 🟠 Oranye = Siap Panen | 🔴 Merah = Perlu Perawatan / Hama")
+        if bounds:
+            peta.fit_bounds(bounds, padding=(20, 20))
+
+        st_folium(peta, width=None, height=520, use_container_width=True)
+        st.caption("Garis batas keliling mengikuti status: 🟢 Hijau = PC | 🔵 Biru = RC | 🟠 Oranye = Siap Panen | 🔴 Merah = Perlu Perawatan / Hama")
 
 
 # ==============================================================================
@@ -980,7 +1067,8 @@ elif st.session_state.menu_aktif == "lahan":
                         "Tipe Tanam": l["tipe"],
                         "Status Peta": l["status_lahan"],
                         "Luas (Ha)": l["luas_ha"],
-                        "Koordinat Petak Lahan": f"{l['lat']:.6f}, {l['lon']:.6f}",
+                        "Titik Keliling": len(l.get("poligon") or []),
+                        "Koordinat Pusat": f"{l['lat']:.6f}, {l['lon']:.6f}",
                         "pH Tanah": l["ph_tanah"],
                         "Drainase": l["drainase"],
                         "Irigasi": l["irigasi"],
@@ -992,23 +1080,51 @@ elif st.session_state.menu_aktif == "lahan":
             st.dataframe(df_lahan, use_container_width=True, hide_index=True)
 
         st.divider()
-        st.markdown('<div class="sub-title-bar">➕ Tambah Data Kebun Baru</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sub-title-bar">➕ Tambah Data Kebun Baru (Termasuk Batas Keliling)</div>', unsafe_allow_html=True)
 
-        with st.expander("🖱️ Opsional: Ambil Koordinat dengan Klik Langsung di Peta"):
+        with st.expander("🖱️ Opsional: Kumpulkan Titik Keliling dengan Klik di Peta"):
+            if "draft_poligon" not in st.session_state:
+                st.session_state.draft_poligon = []
+
             center_lat = st.session_state.daftar_lahan[0]["lat"] if st.session_state.daftar_lahan else -4.8765
             center_lon = st.session_state.daftar_lahan[0]["lon"] if st.session_state.daftar_lahan else 105.2345
-            peta_pilih = folium.Map(location=[center_lat, center_lon], zoom_start=13, tiles=None)
+            peta_pilih = folium.Map(location=[center_lat, center_lon], zoom_start=14, tiles=None)
             folium.TileLayer(
                 tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 attr="Esri",
                 name="Peta Satelit",
             ).add_to(peta_pilih)
-            klik_data = st_folium(peta_pilih, width=None, height=320, use_container_width=True, key="peta_pilih_coord")
+
+            for idx, pt in enumerate(st.session_state.draft_poligon, start=1):
+                folium.CircleMarker(location=pt, radius=6, color="#F6C834", fill=True, fill_opacity=1, tooltip=f"Titik {idx}").add_to(peta_pilih)
+            if len(st.session_state.draft_poligon) >= 2:
+                folium.PolyLine(st.session_state.draft_poligon, color="#F6C834", weight=3).add_to(peta_pilih)
+            if len(st.session_state.draft_poligon) >= 3:
+                folium.Polygon(st.session_state.draft_poligon, color="#2A7933", fill=True, fill_opacity=0.25).add_to(peta_pilih)
+
+            klik_data = st_folium(peta_pilih, width=None, height=340, use_container_width=True, key="peta_pilih_poly")
             if klik_data and klik_data.get("last_clicked"):
-                lat_k = klik_data["last_clicked"]["lat"]
-                lon_k = klik_data["last_clicked"]["lng"]
-                st.session_state["f_koordinat_petak"] = f"{lat_k:.6f}, {lon_k:.6f}"
-                st.info(f"Koordinat terpilih: **{lat_k:.6f}, {lon_k:.6f}** (sudah diisikan ke kolom di bawah).")
+                pt_baru = [round(klik_data["last_clicked"]["lat"], 6), round(klik_data["last_clicked"]["lng"], 6)]
+                if not st.session_state.draft_poligon or st.session_state.draft_poligon[-1] != pt_baru:
+                    st.session_state.draft_poligon.append(pt_baru)
+                    st.rerun()
+
+            b1, b2, b3 = st.columns(3)
+            if b1.button("↩️ Hapus Titik Terakhir", use_container_width=True) and st.session_state.draft_poligon:
+                st.session_state.draft_poligon.pop()
+                st.rerun()
+            if b2.button("🗑️ Reset Titik", use_container_width=True):
+                st.session_state.draft_poligon = []
+                st.rerun()
+            if b3.button("✅ Terapkan ke Form", type="primary", use_container_width=True) and st.session_state.draft_poligon:
+                pts = st.session_state.draft_poligon
+                st.session_state["f_poligon_teks"] = "\n".join(f"{p[0]:.6f}, {p[1]:.6f}" for p in pts)
+                clat, clon = centroid_poligon(pts)
+                st.session_state["f_koordinat_petak"] = f"{clat:.6f}, {clon:.6f}"
+                if len(pts) >= 3:
+                    st.session_state["f_luas_draft"] = round(hitung_luas_poligon_ha(pts), 2)
+                st.toast("Titik keliling diterapkan ke form di bawah.", icon="✅")
+                st.rerun()
 
         with st.form("form_tambah_lahan", clear_on_submit=True):
             c1, c2 = st.columns(2)
@@ -1017,25 +1133,44 @@ elif st.session_state.menu_aktif == "lahan":
             f_varietas = c1.text_input("Varietas Tebu", value="RGM 1010")
             f_tipe = c2.selectbox("Tipe Tanam (untuk Kalkulator)", ["PC (Plant Cane)", "RC (Ratoon Cane)"])
             f_status = c1.selectbox("Status di Peta", list(WARNA_STATUS.keys()))
-            f_luas = c2.number_input("Luas Lahan (Ha)", min_value=0.01, value=1.0, step=0.25)
+            f_luas = c2.number_input(
+                "Luas Lahan (Ha)",
+                min_value=0.01,
+                value=float(st.session_state.get("f_luas_draft", 1.0)),
+                step=0.05,
+            )
             f_ph = c1.number_input("pH Tanah", min_value=3.0, max_value=9.0, value=6.0, step=0.1)
             f_drainase = c2.selectbox("Kondisi Drainase", ["Baik", "Sedang", "Tergenang / Buruk"])
             f_irigasi = c1.selectbox("Sumber Air / Irigasi", ["Tadah Hujan", "Sumur Bor", "Irigasi Teknis"])
             f_koordinat = c2.text_input(
-                "Koordinat Petak Lahan",
+                "Koordinat Pusat Petak Lahan",
                 value=st.session_state.get("f_koordinat_petak", "-4.876500, 105.234500"),
-                help="Tempel langsung dari Google Maps (format: latitude, longitude) atau klik peta di atas.",
+                help="Otomatis terisi dari titik keliling atau tempel 'lat, lon' dari Google Maps.",
+            )
+            f_poligon_teks = st.text_area(
+                "Titik Keliling Lahan (1 baris = 1 koordinat, minimal 3 titik untuk poligon)",
+                value=st.session_state.get("f_poligon_teks", ""),
+                placeholder="-4.8758, 105.2338\n-4.8758, 105.2354\n-4.8772, 105.2353\n-4.8771, 105.2337",
+                height=110,
             )
             f_catatan = st.text_area("Catatan Kondisi Lahan / Hama / Pemupukan")
 
             if st.form_submit_button("Simpan Data Lahan", type="primary", use_container_width=True):
-                parsed = parse_koordinat_petak(f_koordinat)
+                parsed_center = parse_koordinat_petak(f_koordinat)
+                parsed_poly = parse_poligon_keliling(f_poligon_teks)
+
                 if not f_blok.strip() or not f_petani.strip():
                     st.warning("Nama Blok dan Nama Petani wajib diisi.")
-                elif parsed is None:
-                    st.error("Format Koordinat Petak Lahan tidak valid. Gunakan format: -4.876500, 105.234500")
+                elif parsed_poly is None:
+                    st.error("Ada baris Titik Keliling Lahan yang tidak valid. Gunakan format: -4.876500, 105.234500")
+                elif parsed_center is None and len(parsed_poly) < 3:
+                    st.error("Isi Koordinat Pusat yang valid atau minimal 3 titik keliling lahan.")
                 else:
-                    f_lat, f_lon = parsed
+                    if parsed_poly and parsed_center is None:
+                        f_lat, f_lon = centroid_poligon(parsed_poly)
+                    else:
+                        f_lat, f_lon = parsed_center
+
                     st.session_state.daftar_lahan.append({
                         "nama_blok": f_blok.strip(),
                         "petani": f_petani.strip(),
@@ -1048,8 +1183,12 @@ elif st.session_state.menu_aktif == "lahan":
                         "irigasi": f_irigasi,
                         "lat": f_lat,
                         "lon": f_lon,
+                        "poligon": parsed_poly,
                         "catatan": f_catatan.strip() or "-",
                     })
                     st.session_state.pop("f_koordinat_petak", None)
-                    st.success(f"Data **{f_blok}** berhasil disimpan! Sekarang otomatis muncul di Peta Kebun dan pilihan Kalkulator.")
+                    st.session_state.pop("f_poligon_teks", None)
+                    st.session_state.pop("f_luas_draft", None)
+                    st.session_state.draft_poligon = []
+                    st.success(f"Data **{f_blok}** berhasil disimpan lengkap dengan batas kelilingnya!")
                     st.rerun()
