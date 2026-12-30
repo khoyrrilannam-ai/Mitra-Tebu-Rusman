@@ -79,16 +79,49 @@ def info_umur_tanam(tgl_str: str, target_bulan: int = 11):
     return hari, bulan, tgl_panen.strftime("%Y-%m-%d")
 
 
-def muat_data_awal():
+def ambil_drive_sync_url() -> str:
+    try:
+        return str(st.secrets.get("DRIVE_SYNC_URL", "")).strip()
+    except Exception:
+        return ""
+
+
+def muat_data_lokal():
     if DATA_FILE.exists():
         try:
             raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-            tebu = raw.get("lahan_tebu", [])
-            non_tebu = raw.get("lahan_non_tebu", [])
-            return list(tebu), list(non_tebu)
+            return list(raw.get("lahan_tebu", [])), list(raw.get("lahan_non_tebu", []))
         except Exception:
             pass
     return [], []
+
+
+def muat_dari_drive():
+    url = ambil_drive_sync_url()
+    if not url:
+        return None
+    try:
+        resp = requests.get(url, timeout=20)
+        if not resp.ok:
+            return None
+        raw = resp.json()
+        if not isinstance(raw, dict) or raw.get("ok") is False:
+            return None
+        if "lahan_tebu" in raw or "lahan_non_tebu" in raw:
+            return list(raw.get("lahan_tebu", [])), list(raw.get("lahan_non_tebu", []))
+    except Exception:
+        pass
+    return None
+
+
+def muat_data_awal():
+    lokal_tebu, lokal_non = muat_data_lokal()
+    drive_data = muat_dari_drive()
+    if drive_data is not None:
+        drive_tebu, drive_non = drive_data
+        if drive_tebu or drive_non or not (lokal_tebu or lokal_non):
+            return drive_tebu, drive_non
+    return lokal_tebu, lokal_non
 
 
 def simpan_data_persisten(lahan_tebu, lahan_non_tebu):
@@ -98,13 +131,6 @@ def simpan_data_persisten(lahan_tebu, lahan_non_tebu):
         return True
     except Exception:
         return False
-
-
-def ambil_drive_sync_url() -> str:
-    try:
-        return str(st.secrets.get("DRIVE_SYNC_URL", "")).strip()
-    except Exception:
-        return ""
 
 
 def sinkron_ke_drive(lahan_tebu, lahan_non_tebu):
@@ -454,19 +480,30 @@ def render_panel_drive_dan_reset(key_prefix: str):
             ensure_ascii=False,
             indent=2,
         )
-        c_dl, c_sync, c_rst = st.columns(3)
+        c_dl, c_sync, c_pull, c_rst = st.columns(4)
         c_dl.download_button(
-            "⬇️ Unduh Backup JSON",
+            "⬇️ JSON",
             data=payload_json.encode("utf-8"),
             file_name="data_mitra_tebu.json",
             mime="application/json",
             use_container_width=True,
             key=f"dl_json_{key_prefix}",
         )
-        if c_sync.button("☁️ Sync ke Google Drive", use_container_width=True, key=f"sync_drv_{key_prefix}"):
+        if c_sync.button("☁️ Sync Drive", use_container_width=True, key=f"sync_drv_{key_prefix}"):
             ok, msg = sinkron_ke_drive(st.session_state.lahan_tebu, st.session_state.lahan_non_tebu)
             (st.success if ok else st.warning)(msg)
-        if c_rst.button("🗑️ Kosongkan Semua", type="secondary", use_container_width=True, key=f"rst_all_{key_prefix}"):
+        if c_pull.button("📥 Tarik Drive", use_container_width=True, key=f"pull_drv_{key_prefix}"):
+            res = muat_dari_drive()
+            if res is None:
+                st.warning("Gagal menarik data dari Google Drive (cek doGet di Apps Script).")
+            else:
+                tebu_d, non_d = res
+                st.session_state.lahan_tebu = tebu_d
+                st.session_state.lahan_non_tebu = non_d
+                simpan_data_persisten(tebu_d, non_d)
+                st.success("Data berhasil ditarik dari Google Drive.")
+                st.rerun()
+        if c_rst.button("🗑️ Kosongkan", type="secondary", use_container_width=True, key=f"rst_all_{key_prefix}"):
             st.session_state.lahan_tebu = []
             st.session_state.lahan_non_tebu = []
             simpan_data_persisten([], [])
